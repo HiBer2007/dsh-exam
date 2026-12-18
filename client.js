@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
     const NS = 'dshExam'
     const PRESET = 'exam'
     const POLL_MS = 900
-    const NAV_COALESCE_MS = 350
+    const CLICK_COALESCE_MS = 350
 
     // ── copy ───────────────────────────────────────────────────────────────
     const zh = {
@@ -773,7 +773,7 @@ window.__ModuleLoader__.load({
         'data-result': result,
         'data-testid': 'exam-option-' + optionKey,
         disabled,
-        onClick: () => { if (!disabled) onChoose(optionKey) },
+        onClick: (event) => { if (!disabled) onChoose(optionKey, event) },
       },
       h('span', { className: 'dshx_optKey', 'aria-hidden': true }, optionKey),
       h('span', { className: 'dshx_optText' }, text),
@@ -842,7 +842,7 @@ window.__ModuleLoader__.load({
             disabled: review,
             state,
             mark,
-            onChoose: (chosen) => onChoose(question, chosen),
+            onChoose: (chosen, event) => onChoose(question, chosen, event),
           })
         }))
       return h('article', { className: 'dshx_card dshx_qcard', 'aria-labelledby': 'dshx-stem', 'data-question': String(question.number), 'data-mode': mode },
@@ -1058,6 +1058,7 @@ window.__ModuleLoader__.load({
       const [newRoundError, setNewRoundError] = React.useState('')
       const lastRoundRef = React.useRef(null)
       const navGuardRef = React.useRef({ at: 0 })
+      const optionGuardRef = React.useRef(new Map())
       const saveRef = React.useRef({ running: false, pending: null })
       const effectiveAnswers = active !== null && draft.roundId === active.id ? draft.answers : (active?.answers ?? {})
       const answersRef = React.useRef(effectiveAnswers)
@@ -1069,6 +1070,7 @@ window.__ModuleLoader__.load({
         if (id !== lastRoundRef.current) {
           lastRoundRef.current = id
           navGuardRef.current.at = 0
+          optionGuardRef.current.clear()
           saveRef.current.pending = null
           setCurrentNumber(1)
           setConfirmOpen(false)
@@ -1150,8 +1152,16 @@ window.__ModuleLoader__.load({
         queueSave(active.id, answersRef.current)
       }, [active?.id, active?.status, queueSave])
 
-      const chooseAnswer = React.useCallback((question, key) => {
+      const chooseAnswer = React.useCallback((question, key, event) => {
         if (active === null || active.status !== 'ready') return
+        const now = Date.now()
+        const guardKey = active.id + '\u0000' + question.id + '\u0000' + key
+        const last = optionGuardRef.current.get(guardKey) ?? 0
+        // Guard each option separately so a duplicated click on one option
+        // cannot toggle it twice, while rapid choices of different options
+        // (common in multiple-choice questions) all remain responsive.
+        if (now - last < CLICK_COALESCE_MS || (last !== 0 && event?.detail > 1)) return
+        optionGuardRef.current.set(guardKey, now)
         const previous = answersRef.current[question.id] ?? ''
         let next
         if (questionMode(question) === 'multiple') {
@@ -1199,7 +1209,7 @@ window.__ModuleLoader__.load({
       const stepQuestion = React.useCallback((event, delta) => {
         if (active === null) return
         const now = Date.now()
-        if (event?.detail > 1 || now - navGuardRef.current.at < NAV_COALESCE_MS) return
+        if (event?.detail > 1 || now - navGuardRef.current.at < CLICK_COALESCE_MS) return
         navGuardRef.current.at = now
         const last = active.questions.length
         setCurrentNumber((number) => Math.max(1, Math.min(last, number + delta)))
