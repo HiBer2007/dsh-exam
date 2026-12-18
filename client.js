@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
     const NS = 'dshExam'
     const PRESET = 'exam'
     const POLL_MS = 900
+    const NAV_COALESCE_MS = 350
 
     // ── copy ───────────────────────────────────────────────────────────────
     const zh = {
@@ -1056,6 +1057,7 @@ window.__ModuleLoader__.load({
       const [newRoundPending, setNewRoundPending] = React.useState(false)
       const [newRoundError, setNewRoundError] = React.useState('')
       const lastRoundRef = React.useRef(null)
+      const navGuardRef = React.useRef({ at: 0 })
       const saveRef = React.useRef({ running: false, pending: null })
       const effectiveAnswers = active !== null && draft.roundId === active.id ? draft.answers : (active?.answers ?? {})
       const answersRef = React.useRef(effectiveAnswers)
@@ -1066,6 +1068,7 @@ window.__ModuleLoader__.load({
         const id = active?.id ?? null
         if (id !== lastRoundRef.current) {
           lastRoundRef.current = id
+          navGuardRef.current.at = 0
           saveRef.current.pending = null
           setCurrentNumber(1)
           setConfirmOpen(false)
@@ -1190,6 +1193,18 @@ window.__ModuleLoader__.load({
         queueSave(active.id, updated)
       }, [active?.id, active?.status, queueSave])
 
+      // A rapid double/triple click (or a duplicated click event) must move
+      // exactly one question. Ignore any extra click in the same burst before
+      // scheduling a single functional step from the latest question number.
+      const stepQuestion = React.useCallback((event, delta) => {
+        if (active === null) return
+        const now = Date.now()
+        if (event?.detail > 1 || now - navGuardRef.current.at < NAV_COALESCE_MS) return
+        navGuardRef.current.at = now
+        const last = active.questions.length
+        setCurrentNumber((number) => Math.max(1, Math.min(last, number + delta)))
+      }, [active?.id, active?.questions.length])
+
       const startExam = React.useCallback(async () => {
         if (asking) return
         setAskError('')
@@ -1291,8 +1306,8 @@ window.__ModuleLoader__.load({
               onChoose: chooseAnswer,
               onText: setTextAnswer,
               onClear: () => clearQuestion(question),
-              onPrev: () => setCurrentNumber((number) => Math.max(1, number - 1)),
-              onNext: () => setCurrentNumber((number) => Math.min(active.questions.length, number + 1)),
+              onPrev: (event) => stepQuestion(event, -1),
+              onNext: (event) => stepQuestion(event, 1),
             })),
           h('aside', { className: 'dshx_sideCol' },
             h(AnswerSheet, {
