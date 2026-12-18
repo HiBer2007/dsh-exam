@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "dsh-exam 模考",
+    "description": "独立「模考」预设：题型、题量、分值与折算权重由当次考试规则决定，插件不写死题型或配比。AI 自己读取规则和题库，通过 exam_generate 的动态 blueprint 发布单选、多选、判断、填空/文本精确匹配等任意题型组合；会话主界面变为模考页面，按规则动态分区，支持作答、保存、交卷并查看逐题判定。交卷后以 agent.inject 注入结束上下文并用 agent.steer 唤醒 AI——空闲时开启新轮次，运行中则继续当前轮次；AI 可用 exam_query_answers 查询用户答案与得分，用 exam_get_status 查看各轮状态，再用 exam_generate 开启新一轮（历史成绩保留）。保存与交卷只属于已认证的浏览器页面，模型不能代答或提交。主观开放题不支持自动判分。",
+    "detail": "README.md"
+  }
+}

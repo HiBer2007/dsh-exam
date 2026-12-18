@@ -1,0 +1,66 @@
+{
+  "name": "@local/dsh-exam",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "dsh-exam: an independent exam Agent preset with model tools, a full-page mock-exam Session UI, answer-sheet queries, and turn-resuming submission wake-ups.",
+  "license": "LicenseRef-OIHS-1.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HiBer2007/dsh-exam.git"
+  },
+  "homepage": "https://github.com/HiBer2007/dsh-exam#readme",
+  "bugs": {
+    "url": "https://github.com/HiBer2007/dsh-exam/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "mock-exam",
+    "agent-preset"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./preset": "./preset.js",
+    "./client": "./client.js",
+    "./core": "./core.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "preset.js",
+    "core.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "LICENSE.CN",
+    "NOTICE"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  }
+}

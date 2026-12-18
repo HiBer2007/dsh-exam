@@ -1,0 +1,19 @@
+dsh-exam — independent mock-exam Agent preset, tools, and Session page
+Copyright (c) 2026 HiBer2007
+
+This project is licensed under the OH IT'S HiBer'S SHIT Private License
+(OIHS), Version 1.2, a private, source-available license. It is not an
+open-source license, and no public use is granted.
+
+  English official text: LICENSE
+  中文参考译本:          LICENSE.CN
+  SPDX-License-Identifier: LicenseRef-OIHS-1.2
+
+Except as expressly permitted by OIHS 1.2, any use requires a separate
+written OIHS-UAL; Commercial Use requires a UAL that expressly permits it.
+Officially distributed Binary Distribution Files may be used without a UAL
+for non-commercial purposes only. Contributions are governed by the
+OIHS-CLA. English texts prevail over Chinese translations.
+
+Third-party names, if any, remain subject to their own terms. dsh-exam does
+not include or redistribute the user-supplied question-bank archive.
