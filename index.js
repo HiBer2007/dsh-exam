@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-OIHS-1.2
-// Copyright (c) 2026 HiBer2007. Private, source-available license; see LICENSE and LICENSE.CN.
+// SPDX-License-Identifier: LicenseRef-OIHS-1.3
+// Copyright (c) 2026 HiBer2007. Licensed under the OIHS 1.3 Limited Open-Source License; see LICENSE and LICENSE.CN.
 
 /**
  * dsh-exam — Host entry.
