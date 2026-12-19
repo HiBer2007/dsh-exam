@@ -1,13 +1,13 @@
 # dsh-exam · 模考
 
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-4d86cf)](https://github.com/HiBer2007/dsh-exam)
-[![License: OIHS 1.2](https://img.shields.io/badge/license-OIHS_1.2-1f9b79)](LICENSE)
+[![License: OIHS 1.3](https://img.shields.io/badge/license-OIHS_1.3-blue)](LICENSE)
 
 `dsh-exam` 是 DeepSeek Harness（DSH）的独立模考插件。它增加一个名为 **模考**（预设 id：`exam`）的独立 Agent 预设，并让该预设的会话主界面变成模考页面。
 
 **题型、题量、分值、总分和权重都不是写死的。** 每次考试的 `blueprint` 由当次规则决定，AI 自己读取规则和题库，再调用工具把题型分区和题目发布到页面。本次使用中，AI 曾按用户给出的规则生成“50 单选、30 多选、20 判断、每题 1 分、原始满分 100、最终 ×50%”的试卷；但另一场考试完全可以只有 5 道填空、10 道单选，或采用其它题型标签、配比、分值与权重。插件只校验 AI 提交的 `blueprint` 与题目是否自洽，不替用户规定考试结构。
 
-> 本仓库是私有、源码可见的 OIHS 1.2 许可项目，不是开源许可。使用前请阅读 [许可证](#许可证)。题库压缩包不随仓库分发。
+> 本仓库采用 **OIHS 1.3 有限开源许可证**。使用前请阅读[许可证](#许可证)；商业使用、再分发等未授予的权利须取得 OIHS-UAL。题库压缩包不随仓库分发。
 
 ## 功能
 
@@ -237,17 +237,14 @@ node --test test/core.test.mjs test/host.test.mjs
 
 ## 许可证
 
-本项目采用 **OH IT'S HiBer'S SHIT 私有许可证（OIHS）版本 1.2**。OIHS 是私有、源码可用的许可证，**不是开源许可证**，不向公众授予使用许可。
+本项目采用 **OH IT'S HiBer'S SHIT 有限开源许可证（OIHS）版本 1.3**。OIHS 是有限开源许可证：公众可在本许可证规定的条件和范围内，为非商业目的使用作品。
 
-除 OIHS 1.2 明确允许的情形外，任何使用均须取得单独的书面 OIHS-UAL；商业使用须取得明确允许商业使用的 UAL。官方发布的二进制发行文件可无需 UAL 用于非商业用途。贡献受 OIHS-CLA 管辖（参见 <https://github.com/HiBer2007/OIHS>）。英文正式文本优先于中文译本。
+商业使用、再分发以及其他未明确授予的权利，须取得单独的书面 OIHS-UAL。官方发布的二进制发行文件可无需 UAL 用于非商业用途。贡献受 OIHS-CLA 管辖（参见 https://github.com/HiBer2007/OIHS）。
 
 - 英文正式文本：[LICENSE](LICENSE)
 - 中文译本：[LICENSE.CN](LICENSE.CN)
-- 版权与许可标识：[NOTICE](NOTICE)
 
-SPDX-License-Identifier: `LicenseRef-OIHS-1.2`
-
-依据 OIHS 1.2（含 AI 生成内容条款），任何包含 AI 生成的修改在提交、合并、发布或使用前，必须由提交者本人审阅并确认合格；维护者/提交者承担相应审阅责任。本 README 不构成法律意见。
+SPDX-License-Identifier: LicenseRef-OIHS-1.3
 
 ## English summary
 
@@ -255,4 +252,4 @@ SPDX-License-Identifier: `LicenseRef-OIHS-1.2`
 
 The start page offers two composing modes: **Upload banks** (the new default) accepts multiple question-bank files by picker or drag-and-drop, stores raw bytes in an authenticated per-Session directory under `$DSH_HOME/exam-uploads/<hash>/` (100 MiB per file and 50 files by default, with list/remove and persistent restoration), and combines an editable reusable master prompt, the uploaded-file paths and reading instructions, automatic exam-authoring rules, and optional reminder notes into a live final-prompt preview with copy support. **Write a prompt** sends exactly one custom prompt. The upper-right action defaults to **Back to chat**; its label, the in-chat **Back to exam** label, and the master prompt can be customized in a settings dialog (slider button or right-click) stored in browser `localStorage`.
 
-Browser autosaves and submissions go through authenticated Host routes. Submitting locks and grades the round, injects an end-of-exam context with `agent.inject`, then wakes or continues AI with `agent.steer`. AI reads the authoritative answer sheet with `exam_query_answers`, checks rounds with `exam_get_status`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Saving, uploading, removing, and submitting are user-only and are not exposed as tools. Exam data lives under `$DSH_HOME/exam-data`; uploaded files live separately under `$DSH_HOME/exam-uploads`. The built-in Node test suite has 30 tests covering core/host behavior and uploads. Licensed privately under OIHS 1.2; see [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).
+Browser autosaves and submissions go through authenticated Host routes. Submitting locks and grades the round, injects an end-of-exam context with `agent.inject`, then wakes or continues AI with `agent.steer`. AI reads the authoritative answer sheet with `exam_query_answers`, checks rounds with `exam_get_status`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Saving, uploading, removing, and submitting are user-only and are not exposed as tools. Exam data lives under `$DSH_HOME/exam-data`; uploaded files live separately under `$DSH_HOME/exam-uploads`. The built-in Node test suite has 30 tests covering core/host behavior and uploads. Licensed under the OIHS 1.3 Limited Open-Source License; Commercial Use, Redistribution, and other rights not expressly granted require a written OIHS-UAL. See [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).
