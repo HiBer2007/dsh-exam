@@ -19,6 +19,9 @@
   - `text`：填空题 / 短文本精确匹配题，忽略首尾空白、大小写与重复空格后比较。
 - **AI 自主读题、组卷**：插件不内置、不代替 AI 读取题库。预设提示词要求 AI 用文件与终端工具读取真实 `.xlsx`、过滤空行和屏蔽题、核对题库的有效题型与题量，再对照本次规则决定是否足够，并一次性将真实题目与 `blueprint` 交给 `exam_generate`。若规则要求开放论述等主观题，插件不提供自动评分，AI 应按提示词如实说明。
 - **会话界面即模考页面**：会话主视图变成模考页，含开始页、动态答题卡、逐题作答、上一题 / 下一题、未答提醒、自动保存、交卷确认、成绩单与逐题回顾。答题卡分区、题号范围、题型提示、分数表全部跟随当轮 `blueprint`，不是固定三栏。
+- **上传题库向导**：开始页新增“上传题库”与“直接写提示词”两种方式。“上传题库”可一次选择或拖入多个题库文件（单个默认上限 100 MiB，每个会话最多保留 50 个）；上传列表显示文件名与大小，支持逐个移除并同步删除 Host 文件。已上传列表在刷新或重新进入开始页后仍会从 Host 恢复。支持 `.xlsx / .xls / .xlsm / .csv / .tsv / .ods / .doc / .docx / .pdf / .txt / .md / .json / .ppt / .pptx / .rar / .zip / .7z` 等常见题库与压缩包格式，插件只保存原文件，不解析或改写它。
+- **提醒说明、总提示与最终提示词预览**：上传模式可填写“提醒说明”，编辑可复用的“总提示”；下方实时生成并展示最终发给 AI 的完整提示词（总提示 + 已上传文件的 Host 路径清单 + 自动出题要求 + 提醒说明），可一键复制。修改后的总提示可保存为浏览器默认值，随后续上传出题复用。保留“直接写提示词”模式，直接发送自定义文本，不附加文件清单。
+- **可自定义的返回按钮**：模考页右上角按钮默认叫 **返回会话**，点击回到内置 AI 会话；旁边的小按钮（或右键主按钮）打开自定义面板，可修改“返回会话”和会话标题栏“返回模考”的按钮文案，也可编辑总提示并恢复默认值。设置保存在当前浏览器 `localStorage`，立即同时作用于模考页与会话标题栏。
 - **交卷后注入并唤醒**：交卷时先用 `agent.inject()` 写入 `[dsh-exam · 交卷结束通知]`（轮次、题型结构、作答统计、原始分、折后分、意图），再用 `agent.steer()` 唤醒并下达下一步指令。Agent 空闲时 `steer` 开启新轮次（`wakeMode: "start"`）；正在运行时在下一步继续当前轮次（`wakeMode: "steer"`）。通知先持久化再投递；离线时排队，Agent 恢复或 Host 重新挂载时补发一次，重复交卷不会再次唤醒。
 - **两种交卷意图**：`review`（默认，交卷讲评本轮）或 `new_round`（交卷并开启新一轮）。前者让 AI 查询答案并讲评本轮；后者让 AI 核对成绩后按规则调用 `exam_generate` 出新卷。已提交轮次始终保留，不可覆盖或改答。
 - **AI 查询用户答案**：`exam_query_answers` 返回权威答案明细与按题型统计；交卷前只返回已保存进度和 `userAnswer`，不泄露标准答案；交卷后返回 `correctAnswer`、`status`、`earned`、原始分、折后分、各题型统计，可按错题或题号筛选。
@@ -44,23 +47,26 @@ git clone https://github.com/HiBer2007/dsh-exam.git
 
 | Loader 行 | 作用 |
 | --- | --- |
-| `dsh-exam` | Host 服务 `ctx.exam`、四个认证 HTTP 路由、离线 / 重载补发监听 |
+| `dsh-exam` | Host 服务 `ctx.exam`、五个认证 HTTP 路由、离线 / 重载补发监听 |
 | `preset-exam` | `@deepseek-ai/dsh-agent-preset` 声明的 `exam` 预设与通用规则提示词 |
 | `@local/dsh-exam/preset` | 仅挂在 `exam` 预设里的三个模型工具 |
 | `./client` | 浏览器 UI、会话页面接管、会话标题栏“返回模考”动作 |
 
-可选配置：在 profile 补丁中覆盖 `dsh-exam` 行的 `config.dataDir` 可改变存档目录；默认跟随 `DSH_HOME`。
+可选配置：在 profile 补丁中覆盖 `dsh-exam` 行的 `config.dataDir` 可改变存档目录，`config.uploadDir` 可改变上传题库根目录（默认 `$DSH_HOME/exam-uploads`），`config.maxUploadBytes` 可调整单文件上限（默认 100 MiB，最大 512 MiB；浏览器会采用 Host 报告的值）。更新 Host 代码后需重新加载或重启 DSH，浏览器端热更新不替代 Host 重载。
 
 ## 使用
 
-1. 新建会话，在预设中选择 **模考**，然后用你的第一次消息（或进入会话后的模考开始页）把考试规则和题库位置告诉 AI。新会话尚未产生 Session 时仍是 DSH 的默认欢迎页；首条消息创建 Session 后，主视图立即变为该会话专属的模考页面。
-2. 在“给 AI 的出题说明”中填写当次规则与题库路径。例如本次实测使用：“50 单选、30 多选、20 判断，每题 1 分，原始满分 100，最终 ×50%”；若规则不同，直接改写即可，插件不会沿用上次的题型或配比。
-3. AI 读取题库后调用 `exam_generate`；成功后页面自动出现当前轮试卷。生成期间可点右上角 **AI 对话** 查看进度。
+1. 新建会话，在预设中选择 **模考**。新会话尚未产生 Session 时仍是 DSH 的默认欢迎页；首条消息创建 Session 后，主视图立即变为该会话专属的模考页面。若先在开始页操作，填好的提示词会作为该会话的第一条用户消息发给 AI。
+2. 在开始页选择出题方式：
+   - **上传题库**（默认）：点击“选择题库文件”或把多个文件拖入上传框；等待列表显示“已就绪”。在“提醒说明”里可填写章节范围、难度、配比或希望 AI 特别注意的要求；在“总提示”里可改写通用出题指令并点“保存为默认总提示”。最终提示词预览实时更新，可点“复制预览”。
+   - **直接写提示词**：在文本区直接写完整规则与题库路径（例如“50 单选、30 多选、20 判断，每题 1 分，原始满分 100，最终 ×50%”），只发送该字段的内容。
+3. 点 **让 AI 出题**。Host 通过 `/dsh-exam/ask` 把最终提示词作为普通用户消息发给 AI；上传模式的文件已经保存在本机 Host，预览中的路径可直接供 AI 使用文件或终端工具读取。AI 读取题库后调用 `exam_generate`，成功后页面自动出现当前轮试卷。生成期间可点右上角 **返回会话** 查看进度。
 4. 在模考页答题：左侧逐题作答（选择题点选、填空题输入文本），右侧动态答题卡按 `blueprint` 分组显示已答 / 未答并可跳题；每次选择或输入都会自动保存。
 5. 点击 **交卷**。确认框会提醒未答题数量，并提供两种方式：
    - **交卷并讲评本轮**：立即评分并锁定，唤醒 AI 查询答案、给出成绩解读与错题建议；
    - **交卷并开启新一轮**：立即评分并锁定，唤醒 AI 核对成绩后按规则生成新卷。
-6. 交卷后页面显示最终成绩、原始分、正确率、答对 / 答错 / 未答数量、按 `blueprint` 动态生成的分题型统计与逐题回顾。点 **查看 AI 讲评** / **AI 对话** 看 AI 的回复；之后点会话标题栏的 **返回模考** 回到试卷。也可在结果页点 **开始新一轮**，或直接在 AI 对话中提出新一轮、按章节出卷、改变题型配比或逐题讲解。
+6. 交卷后页面显示最终成绩、原始分、正确率、答对 / 答错 / 未答数量、按 `blueprint` 动态生成的分题型统计与逐题回顾。点 **查看 AI 讲评** / 右上角 **返回会话** 看 AI 的回复；之后点会话标题栏的 **返回模考** 回到试卷。也可在结果页点 **开始新一轮**，或直接在 AI 对话中提出新一轮、按章节出卷、改变题型配比或逐题讲解。
+7. 按钮文案与总提示：在模考页点右上角“返回会话”旁的小按钮，或右键“返回会话”，打开“自定义按钮与总提示”。可填写“右上角返回会话按钮文案”和“会话页返回模考按钮文案”，编辑总提示，点“保存自定义”；留空使用默认值，“恢复默认”清空自定义。设置保存在当前浏览器，不会写入试题存档或发送给模型。
 
 ### 题库读取说明
 
@@ -72,7 +78,7 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 - 读取时过滤题号为空的行，不要依赖格式化后的 `max_row`，排除 `是否屏蔽 = 是`；`.rar` 先解压到工作目录再读 `.xlsx`；
 - 规则要求的主观开放题无法自动判分；精确文本模式只适合答案确定的填空题或简短名词。
 
-原始题库与解压副本不会被插件修改或上传；它们是否进入模型上下文取决于你在 DSH 中的会话与模型配置。
+上传向导会把所选文件按原始字节保存到本机 `$DSH_HOME/exam-uploads/<session-hash>/`，不会上传到互联网或修改原始文件；AI 是否读取、解压或复制其中的内容取决于会话中的模型与工具。直接写提示词模式不会自动保存任何文件；AI 读取或解压时请不要改动原始题库。
 
 ## 模型工具
 
@@ -155,6 +161,14 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 - 兼容更早版本留下的、没有 `blueprint` 字段的 `ready` / 已提交轮次：Host 与页面会按题目原有题型推导显示结构，仍可作答与提交。
 - 存档是 Host 本地文件，不加密，也不同步到其他设备；删除会丢失该会话的历史，请先备份。
 
+### 上传题库存储
+
+- 位置：`$DSH_HOME/exam-uploads/<sha256(sessionId) 前 40 位>/`，可用 `config.uploadDir` 覆盖根目录。
+- 每个文件以原始字节保存；文件名仅保留基名、替换 Windows 非法字符并规避保留设备名，重名文件自动追加 `-2`、`-3` 后缀，不覆盖已有文件。
+- 单文件默认不超过 100 MiB（`config.maxUploadBytes` 可调，最高 512 MiB），每会话最多保留 50 个；超限返回 `413 EXAM_UPLOAD_TOO_LARGE` 或 `409 EXAM_UPLOAD_LIMIT`，空文件返回 `400 EXAM_UPLOAD_EMPTY`。
+- 上传列表来自实际目录；移除会从该会话专属目录删除文件。会话删除或历史清理不会自动删除上传目录，需用户在开始页逐个移除或手动清理 `exam-uploads`；文件可能包含私人题库，请勿把该目录提交到版本库。
+- 上传目录与考试存档分离，不写入成绩存档。开始页只是把文件绝对路径拼入最终提示词；是否读取、如何读取由 AI 通过正常文件/终端工具完成。
+
 ### 界面接口（仅浏览器 Cookie）
 
 | 路由 | 方法 | 作用 |
@@ -163,6 +177,7 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 | `/dsh-exam/answers` | POST | 保存页面当前答案映射（单选/判断字母、多选排序字母串、填空文本）；已交卷返回 `409 EXAM_ALREADY_SUBMITTED` |
 | `/dsh-exam/submit` | POST | 最终评分、锁定、注入、唤醒；重复调用幂等 |
 | `/dsh-exam/ask` | POST | 用户从页面发出的普通提示：首次出题或请求开启新一轮 |
+| `/dsh-exam/uploads?sessionId=…` | GET / POST / DELETE | 列出本会话上传文件；POST 以原始二进制上传（`name` 查询参数为文件名）；DELETE 按 `storedName` 移除。列表响应含 `maxBytes` |
 
 所有路由都用 `connection.requestRejection` 校验浏览器会话，响应带 `cache-control: no-store`。模型工具没有 HTTP Cookie，无法调用这些路由；`/dsh-exam/ask` 也不暴露给模型。
 
@@ -179,17 +194,17 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 
 | 文件 | 说明 |
 | --- | --- |
-| `core.js` | 动态蓝图校验、按模式判分、公开视图、持久服务、认证路由、结束通知与唤醒 |
+| `core.js` | 动态蓝图校验、按模式判分、公开视图、持久服务、认证路由、多选题库上传存储、结束通知与唤醒 |
 | `index.js` | Host 入口：提供 `ctx.exam`、注册路由与 `agent/created` / 启动补发监听 |
 | `preset.js` | 仅预设内可见的三个工具定义；`exam_generate` 接受动态 `blueprint` |
-| `client.js` | 浏览器端：字典、主题 token 样式、状态轮询、动态模考/答题卡/成绩/回顾 UI、预设路由与会话标题栏动作 |
+| `client.js` | 浏览器端：字典、主题 token 样式、上传向导与实时总提示/预览、本地自定义设置、状态轮询、动态模考/答题卡/成绩/回顾 UI、预设路由与会话标题栏动作 |
 | `cordis.patch.yml` | 插入 Host 行与独立 `exam` 预设及“不固定题型”的通用规则提示词 |
 | `locale/{zh,en}.json` | 插件管理器的标题、描述与详情入口 |
 | `icon.svg` | 原创试卷与对勾图标 |
-| `test/core.test.mjs` | 规则校验、50/30/20 回归与任意蓝图场景、混合模式判分、持久化、幂等交卷、空闲/运行中/离线唤醒、答案查询、认证路由 |
+| `test/core.test.mjs` | 规则校验、50/30/20 回归与任意蓝图场景、混合模式判分、持久化、幂等交卷、空闲/运行中/离线唤醒、答案查询、认证路由、上传文件名与存储隔离及大小/数量限制 |
 | `test/host.test.mjs` | Host 挂载、重载补发、三个工具的参数与真实执行路径 |
 
-浏览器端每约 900 ms 读取一次 Host 状态；本地交卷提交会使更早发出的轮询响应失效，避免旧状态把页面回滚成“作答中”。作答保存在 Host，页面刷新后从存档恢复；正在编辑的本地答案不被轮询覆盖。AI 发布新一轮时 `activeRoundId` 变化，页面重置题号、作答与草稿。
+浏览器端每约 900 ms 读取一次 Host 状态；本地交卷提交会使更早发出的轮询响应失效，避免旧状态把页面回滚成“作答中”。作答保存在 Host，页面刷新后从存档恢复；正在编辑的本地答案不被轮询覆盖。AI 发布新一轮时 `activeRoundId` 变化，页面重置题号、作答与草稿。上传向导在挂载时读取已保存文件列表；总提示、按钮文案等界面偏好只保存在当前浏览器 `localStorage`（键 `dsh-exam:ui-prefs`），不会同步到其他设备；最终提示词由客户端按“总提示 → 文件清单与读取说明 → 本次出题要求 → 提醒说明”顺序拼接。
 
 ## 开发与测试
 
@@ -197,14 +212,15 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 node --test test/core.test.mjs test/host.test.mjs
 ```
 
-测试只依赖 Node.js 内置模块，不需要安装 npm 依赖。26 个测试覆盖：
+测试只依赖 Node.js 内置模块，不需要安装 npm 依赖。30 个测试覆盖：
 
 - 50 单选 / 30 多选 / 20 判断 的回归蓝图：全对得分、多选部分选择 0 分、未答、79 分原始 → 39.5 分折后、重复交卷幂等、运行中 `steer`、离线补发、启动补发；
 - 任意蓝图：2 个自定义单选 + 2 个文本填空 + 1 个正误判断 + 1 个多选，共 6 题、题型键自定义、分区分值不同；文本忽略大小写/空白；原始分 8/15、权重 40% → 3.2/6；`onlyIncorrect` 只返回答错题；
 - 蓝图缺失模式、冲突、重复、超上限、未知题型、错误答案格式等拒绝路径；
-- 未带 `blueprint` 的旧轮次兼容。
+- 未带 `blueprint` 的旧轮次兼容；
+- 上传安全文件名（路径穿越、Windows 保留名、Unicode）、同会话重名不覆盖、跨会话隔离、移除、原始二进制读取、大小与空文件拒绝、认证及方法检查。
 
-在真实 DSH `0.3.0-rc.2` 桌面版中另做了一轮实机验证：安装并激活插件、默认预设在预设选择器出现“模考”、实际 AI 读题库并发布第 1、2 轮，模考页完成单选/多选/判断点击、自动保存、提交、结果回顾、AI 被唤醒并调用查询工具讲评，以及从结果页请求新一轮。界面截图与运行时证据保存在交付说明中，不随源码仓库提交。
+在真实 DSH `0.3.0-rc.2` 桌面版中另做了一轮核心流程实机验证：安装并激活插件、默认预设在预设选择器出现“模考”、实际 AI 读题库并发布第 1、2 轮，模考页完成单选/多选/判断点击、自动保存、提交、结果回顾、AI 被唤醒并调用查询工具讲评，以及从结果页请求新一轮。界面截图与运行时证据保存在交付说明中，不随源码仓库提交。开始页的上传向导、提示词实时拼接、自定义弹窗、重置、刷新持久化与失败恢复另用 jsdom + React 对真实 `client.js` 做了无头交互冒烟验证；上传存储与路由用 Node 内置测试验证，不随仓库引入这些前端测试依赖。
 
 ## 已知边界
 
@@ -216,6 +232,8 @@ node --test test/core.test.mjs test/host.test.mjs
 - 页面依赖同源的 `/dsh-exam/*` 认证路由；若反代剥离 Cookie 或 WebServer 路由，将无法读取/保存，页面会显示错误与重试，不会静默丢答案。
 - 本地存档是单机事实源；多进程同时写同一会话存档不属于支持场景。
 - DSH 预设修订版在会话创建时固定；升级本插件的预设提示词后，旧会话的 Agent 可能仍保留旧提示词与工具清单，新建会话即可使用新规则。
+- 上传仅保存原始文件，**不解析、不校验格式、不自动解压或杀毒**；隐藏扩展名、恶意宏或伪装文档仍可能有害，请只上传可信题库。提示词只写路径，AI 读取和压缩包解压需有可用工具；没有工具时 AI 应如实说明。
+- 界面偏好保存在浏览器，换浏览器或清理站点数据会恢复默认按钮文案与默认总提示；已上传文件保存在 Host，与浏览器偏好互不影响。最终提示词超过 Host 的 64,000 字符上限时会被拒绝并显示错误，不会静默截断；可精简总提示、提醒说明或上传文件数后重试。
 
 ## 许可证
 
@@ -233,4 +251,8 @@ SPDX-License-Identifier: `LicenseRef-OIHS-1.2`
 
 ## English summary
 
-`dsh-exam` adds an independent **Mock exam** Agent preset (`exam`) with three scoped tools and a full-page exam UI for that preset's Sessions. **Question types and composition are not fixed:** AI reads each exam's own rules and question bank, then calls `exam_generate` with a dynamic `blueprint` (type key, display label, mode, count, optional points per section). Supported response modes are single-choice, multiple-choice, true/false, and normalized exact-match text. The page builds its answer sheet, type labels, hints, score table, and review from that blueprint. Defaults are 1 raw point per question and a 50% weight (raw × 0.5), but sections, totals, points, and weight are supplied per exam. The browser autosaves answers through authenticated Host routes. Submitting locks and grades the round, injects an end-of-exam context with `agent.inject`, then wakes or continues AI with `agent.steer`. AI reads the authoritative answer sheet with `exam_query_answers`, checks rounds with `exam_get_status`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Saving and submitting are user-only and are not exposed as tools. Data is stored under `$DSH_HOME/exam-data`. Licensed privately under OIHS 1.2; see [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).
+`dsh-exam` adds an independent **Mock exam** Agent preset (`exam`) with three scoped tools and a full-page exam UI for that preset's Sessions. **Question types and composition are not fixed:** AI reads each exam's own rules and question bank, then calls `exam_generate` with a dynamic `blueprint` (type key, display label, mode, count, optional points per section). Supported response modes are single-choice, multiple-choice, true/false, and normalized exact-match text. The page builds its answer sheet, type labels, hints, score table, and review from that blueprint. Defaults are 1 raw point per question and a 50% weight (raw × 0.5), but sections, totals, points, and weight are supplied per exam.
+
+The start page offers two composing modes: **Upload banks** (the new default) accepts multiple question-bank files by picker or drag-and-drop, stores raw bytes in an authenticated per-Session directory under `$DSH_HOME/exam-uploads/<hash>/` (100 MiB per file and 50 files by default, with list/remove and persistent restoration), and combines an editable reusable master prompt, the uploaded-file paths and reading instructions, automatic exam-authoring rules, and optional reminder notes into a live final-prompt preview with copy support. **Write a prompt** sends exactly one custom prompt. The upper-right action defaults to **Back to chat**; its label, the in-chat **Back to exam** label, and the master prompt can be customized in a settings dialog (slider button or right-click) stored in browser `localStorage`.
+
+Browser autosaves and submissions go through authenticated Host routes. Submitting locks and grades the round, injects an end-of-exam context with `agent.inject`, then wakes or continues AI with `agent.steer`. AI reads the authoritative answer sheet with `exam_query_answers`, checks rounds with `exam_get_status`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Saving, uploading, removing, and submitting are user-only and are not exposed as tools. Exam data lives under `$DSH_HOME/exam-data`; uploaded files live separately under `$DSH_HOME/exam-uploads`. The built-in Node test suite has 30 tests covering core/host behavior and uploads. Licensed privately under OIHS 1.2; see [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).

@@ -10,15 +10,18 @@ import { Readable } from 'node:stream'
 
 import {
   MODES,
+  MAX_PROMPT_CHARS,
   ExamError,
   ExamService,
   buildSubmissionNotice,
   buildWakePrompt,
   gradeRound,
+  readBinaryBody,
   normalizeJudgment,
   normalizeLetters,
   normalizePaper,
   publicRound,
+  sanitizeUploadName,
 } from '../core.js'
 
 /** Build one valid paper with stable, varied answers. */
@@ -113,7 +116,7 @@ function setup(t, agent) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-core-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   const ctx = makeCtx(agent)
-  const service = new ExamService(ctx, { dataDir })
+  const service = new ExamService(ctx, { dataDir, uploadDir: path.join(dataDir, 'exam-uploads') })
   return { service, ctx, dataDir }
 }
 
@@ -642,6 +645,18 @@ test('authenticated browser routes reject anonymous calls and enforce methods an
   assert.equal(askRes.statusCode, 409)
   assert.equal(askRes.json.code, 'EXAM_ROUND_ACTIVE')
 
+  const askTooLong = new FakeResponse()
+  const longPrompt = '题'.repeat(MAX_PROMPT_CHARS + 1)
+  const originalAgent = ctx.live.agent
+  ctx.live.agent = new FakeAgent('other-session', 'idle')
+  try {
+    await service.handleAsk(request('POST', '/dsh-exam/ask', { sessionId: 'other-session', mode: 'start', prompt: longPrompt }, auth), askTooLong)
+  } finally {
+    ctx.live.agent = originalAgent
+  }
+  assert.equal(askTooLong.statusCode, 400)
+  assert.equal(askTooLong.json.code, 'EXAM_PROMPT_TOO_LONG')
+
   const round = service.load('s1').rounds[0]
   const submitRes = new FakeResponse()
   await service.handleSubmit(request('POST', '/dsh-exam/submit', {
@@ -844,4 +859,119 @@ test('legacy rounds without a persisted blueprint still render and can be submit
   const outcome = await service.submit('legacy', 'r1', { q1: view.questions[0].correctAnswer ?? 'A' }, 'review')
   assert.equal(outcome.exam.active.status, 'submitted')
   assert.equal(outcome.exam.active.result.byType.single.total, 50)
+})
+
+test('upload names are safe Windows basenames while keeping readable Unicode question-bank names', () => {
+  assert.equal(sanitizeUploadName('题库/2026 近代史.xlsx'), '2026 近代史.xlsx')
+  assert.equal(sanitizeUploadName('..\\..\\evil.docx'), 'evil.docx')
+  assert.equal(sanitizeUploadName('CON.txt'), '_CON.txt')
+  assert.equal(sanitizeUploadName('lpt1'), '_lpt1')
+  assert.equal(sanitizeUploadName('a<b>c:"d|e?f*.xlsx'), 'a_b_c__d_e_f_.xlsx')
+  assert.equal(sanitizeUploadName('...'), 'upload.bin')
+  assert.equal(sanitizeUploadName(''), 'upload.bin')
+  assert.ok(sanitizeUploadName('题'.repeat(300) + '.xlsx').length <= 150)
+  assert.ok(sanitizeUploadName('题'.repeat(300) + '.xlsx').endsWith('.xlsx'))
+})
+
+test('uploads persist per Session, keep duplicates separate, and remove only their own safe basename', async (t) => {
+  const agent = new FakeAgent('uploads-owner', 'idle')
+  const { service, dataDir } = setup(t, agent)
+  const first = service.saveUpload('uploads-owner', '中国近现代史 题库.xlsx', Buffer.from('first-bank'))
+  const duplicate = service.saveUpload('uploads-owner', '中国近现代史 题库.xlsx', Buffer.from('second-bank'))
+  assert.equal(first.storedName, '中国近现代史 题库.xlsx')
+  assert.equal(duplicate.storedName, '中国近现代史 题库-2.xlsx')
+  assert.equal(first.path, path.join(service.uploadsDirFor('uploads-owner'), first.storedName))
+  assert.ok(first.path.startsWith(path.join(dataDir, 'exam-uploads') + path.sep))
+  assert.equal(existsSync(first.path), true)
+  assert.equal(existsSync(duplicate.path), true)
+  assert.equal(service.listUploads('uploads-owner').files.length, 2)
+  assert.deepEqual(service.listUploads('another-session').files, [])
+  assert.equal(service.removeUpload('uploads-owner', first.storedName), true)
+  assert.equal(existsSync(first.path), false)
+  assert.equal(existsSync(duplicate.path), true)
+  assert.deepEqual(service.listUploads('uploads-owner').files.map((file) => file.storedName), [duplicate.storedName])
+  assert.equal(service.removeUpload('uploads-owner', duplicate.storedName), true)
+  assert.equal(service.listUploads('uploads-owner').files.length, 0)
+  assert.throws(() => service.removeUpload('uploads-owner', '../outside.xlsx'), /无效的上传文件名/)
+  assert.throws(() => service.removeUpload('', 'x.xlsx'), /有效的 sessionId/)
+  const oddSession = service.saveUpload('../outside-session', 'x.xlsx', Buffer.from('isolated'))
+  assert.ok(oddSession.path.startsWith(path.join(dataDir, 'exam-uploads') + path.sep))
+  assert.notEqual(path.dirname(oddSession.path), service.uploadsDirFor('uploads-owner'))
+  assert.throws(() => service.saveUpload('uploads-owner', 'empty.xlsx', Buffer.alloc(0)), /上传的文件为空/)
+})
+
+test('binary upload reader and authenticated upload routes validate size, bytes, listing, and deletion', async (t) => {
+  const agent = new FakeAgent('route-uploads', 'idle')
+  const { service, ctx, dataDir } = setup(t, agent)
+  ctx.connection = { requestRejection: (req) => req.headers['x-test-auth'] === 'owner' ? undefined : 401 }
+  const auth = { 'x-test-auth': 'owner' }
+
+  const raw = Readable.from([Buffer.from('hello '), Buffer.from('题库')])
+  raw.headers = { 'content-length': String(Buffer.byteLength('hello 题库')) }
+  assert.deepEqual(await readBinaryBody(raw, 64), Buffer.from('hello 题库'))
+  const tooLarge = Readable.from([Buffer.from('1234'), Buffer.from('5678')])
+  tooLarge.headers = {}
+  await assert.rejects(readBinaryBody(tooLarge, 6), (error) => error.code === 'EXAM_UPLOAD_TOO_LARGE' && error.status === 413)
+
+  const denied = new FakeResponse()
+  const deniedReq = request('GET', '/dsh-exam/uploads?sessionId=route-uploads')
+  await service.handleUploads(deniedReq, denied)
+  assert.equal(denied.statusCode, 401)
+  assert.equal(denied.json.code, 'EXAM_UNAUTHORIZED')
+
+  const postReq = Readable.from([Buffer.from('binary-bank-bytes')])
+  postReq.method = 'POST'
+  postReq.url = '/dsh-exam/uploads?sessionId=route-uploads&name=' + encodeURIComponent('近代史题库.xlsx')
+  postReq.headers = { ...auth, 'content-length': '17' }
+  const posted = new FakeResponse()
+  await service.handleUploads(postReq, posted)
+  assert.equal(posted.statusCode, 201)
+  assert.equal(posted.json.ok, true)
+  assert.equal(posted.json.file.name, '近代史题库.xlsx')
+  assert.equal(posted.json.file.size, 17)
+  assert.equal(existsSync(posted.json.file.path), true)
+  assert.ok(posted.json.file.path.startsWith(path.join(dataDir, 'exam-uploads') + path.sep))
+
+  const listed = new FakeResponse()
+  await service.handleUploads(request('GET', '/dsh-exam/uploads?sessionId=route-uploads', undefined, auth), listed)
+  assert.equal(listed.statusCode, 200)
+  assert.deepEqual(listed.json.files.map((file) => [file.storedName, file.size]), [['近代史题库.xlsx', 17]])
+
+  const badMethod = new FakeResponse()
+  await service.handleUploads(request('PUT', '/dsh-exam/uploads?sessionId=route-uploads', undefined, auth), badMethod)
+  assert.equal(badMethod.statusCode, 405)
+
+  const badDelete = new FakeResponse()
+  await service.handleUploads(request('DELETE', '/dsh-exam/uploads?sessionId=route-uploads&storedName=' + encodeURIComponent('../state.json'), undefined, auth), badDelete)
+  assert.equal(badDelete.statusCode, 400)
+  assert.equal(badDelete.json.code, 'EXAM_UPLOAD_NAME')
+
+  const removed = new FakeResponse()
+  await service.handleUploads(request('DELETE', '/dsh-exam/uploads?sessionId=route-uploads&storedName=' + encodeURIComponent(posted.json.file.storedName), undefined, auth), removed)
+  assert.equal(removed.statusCode, 200)
+  assert.equal(removed.json.removed, true)
+  assert.equal(existsSync(posted.json.file.path), false)
+
+  const empty = new FakeResponse()
+  const emptyReq = request('POST', '/dsh-exam/uploads?sessionId=route-uploads&name=empty.xlsx', undefined, auth)
+  await service.handleUploads(emptyReq, empty)
+  assert.equal(empty.statusCode, 400)
+  assert.equal(empty.json.code, 'EXAM_UPLOAD_EMPTY')
+})
+
+test('upload limits are enforced by the service and oversized declared requests are rejected', async (t) => {
+  const agent = new FakeAgent('limited-uploads', 'idle')
+  const { service, ctx } = setup(t, agent)
+  ctx.connection = { requestRejection: () => undefined }
+  const auth = {}
+  const small = new ExamService(ctx, { dataDir: service.dataDir, uploadDir: service.uploadsRoot, maxUploadBytes: 8 })
+  assert.throws(() => small.saveUpload('limited-uploads', 'big.xlsx', Buffer.from('123456789')), (error) => error.code === 'EXAM_UPLOAD_TOO_LARGE' && error.status === 413)
+  const declared = Readable.from([Buffer.from('123456789')])
+  declared.method = 'POST'
+  declared.url = '/dsh-exam/uploads?sessionId=limited-uploads&name=big.xlsx'
+  declared.headers = { ...auth, 'content-length': '9' }
+  const response = new FakeResponse()
+  await small.handleUploads(declared, response)
+  assert.equal(response.statusCode, 413)
+  assert.equal(response.json.code, 'EXAM_UPLOAD_TOO_LARGE')
 })

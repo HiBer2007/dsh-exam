@@ -86,16 +86,16 @@ function hostContext() {
   return ctx
 }
 
-test('Host entry mounts one service, four exact routes, and the deferred listener', (t) => {
+test('Host entry mounts one service, five exact routes, and the deferred listener', (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-host-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   assert.equal(host.name, 'dsh-exam')
   assert.deepEqual(host.inject, ['webServer'])
   const ctx = hostContext()
-  host.apply(ctx, { dataDir })
+  host.apply(ctx, { dataDir, uploadDir: path.join(dataDir, 'exam-uploads') })
   assert.ok(ctx.exam instanceof ExamService)
   assert.deepEqual([...ctx.routes.keys()].sort(), [
-    '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/state', '/dsh-exam/submit',
+    '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/state', '/dsh-exam/submit', '/dsh-exam/uploads',
   ])
   for (const dispose of ctx.disposers) assert.equal(typeof dispose, 'function')
   const created = ctx.listeners.get('agent/created') ?? []

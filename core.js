@@ -56,7 +56,13 @@ export const SUBMIT_INTENTS = Object.freeze(['review', 'new_round'])
 export const MAX_BODY_BYTES = 2 * 1024 * 1024
 
 /** Maximum incoming prompt accepted by the browser prompt route. */
-export const MAX_PROMPT_CHARS = 6000
+export const MAX_PROMPT_CHARS = 64000
+
+/** Maximum bytes accepted for one uploaded question-bank file. */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+
+/** Maximum files kept in one Session's upload directory. */
+export const MAX_UPLOAD_FILES = 50
 
 /** Maximum text answer length. */
 export const MAX_TEXT_ANSWER_CHARS = 4000
@@ -723,6 +729,28 @@ export function errorText(value) {
 }
 
 /**
+ * Make an uploaded file name safe on Windows while keeping its readable stem
+ * and extension (including Chinese names).
+ * @param raw - client-supplied file name.
+ * @returns safe basename without directories or reserved-device names.
+ */
+export function sanitizeUploadName(raw) {
+  const leaf = String(raw ?? '').normalize('NFC').split(/[\\/]/).pop() ?? ''
+  let name = leaf
+    .replace(/[\u0000-\u001f<>:"|?*]/gu, '_')
+    .replace(/[. ]+$/gu, '')
+    .trim()
+  if (name === '' || name === '.' || name === '..') name = 'upload.bin'
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/iu.test(name)) name = '_' + name
+  if (name.length > 150) {
+    const ext = path.extname(name)
+    const safeExt = ext.length <= 20 ? ext : ''
+    name = name.slice(0, 150 - safeExt.length) + safeExt
+  }
+  return name
+}
+
+/**
  * Service behind the Host routes and the three model-facing tools.
  */
 export class ExamService {
@@ -737,6 +765,12 @@ export class ExamService {
       ? path.resolve(this.config.dataDir)
       : path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'exam-data')
     this.dataDir = root
+    this.uploadsRoot = typeof this.config.uploadDir === 'string' && this.config.uploadDir.trim() !== ''
+      ? path.resolve(this.config.uploadDir)
+      : path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'exam-uploads')
+    this.maxUploadBytes = finiteNumber(this.config.maxUploadBytes) !== undefined && this.config.maxUploadBytes > 0
+      ? Math.min(this.config.maxUploadBytes, 512 * 1024 * 1024)
+      : MAX_UPLOAD_BYTES
     /** @type {Map<string, any>} */
     this.states = new Map()
   }
@@ -745,6 +779,100 @@ export class ExamService {
   fileFor(sessionId) {
     const digest = createHash('sha256').update(sessionId).digest('hex').slice(0, 40)
     return path.join(this.dataDir, `session-${digest}.json`)
+  }
+
+  /** @param sessionId - owning Session id. @returns its private upload directory. */
+  uploadsDirFor(sessionId) {
+    const digest = createHash('sha256').update(sessionId).digest('hex').slice(0, 40)
+    return path.join(this.uploadsRoot, digest)
+  }
+
+  /**
+   * List saved uploads for one Session without exposing the root directory path.
+   * @param sessionId - validated owning Session id.
+   * @returns upload descriptors.
+   */
+  listUploads(sessionId) {
+    this.requireSessionId(sessionId)
+    const dir = this.uploadsDirFor(sessionId)
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      if (error !== null && typeof error === 'object' && error.code === 'ENOENT') return { files: [], maxBytes: this.maxUploadBytes }
+      throw new ExamError(`读取上传题库失败：${errorText(error)}`, 500, 'EXAM_UPLOAD_LIST')
+    }
+    const files = []
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const info = fs.statSync(path.join(dir, entry.name))
+      files.push({ name: entry.name, storedName: entry.name, path: path.join(dir, entry.name), size: info.size, uploadedAt: info.mtime.toISOString() })
+    }
+    files.sort((left, right) => left.uploadedAt.localeCompare(right.uploadedAt) || left.name.localeCompare(right.name))
+    return { files, maxBytes: this.maxUploadBytes }
+  }
+
+  /**
+   * Store one uploaded question-bank file under the Session's upload directory.
+   * Existing files are never overwritten; a numeric suffix is added instead.
+   * @param sessionId - validated owning Session id.
+   * @param rawName - original client file name.
+   * @param buffer - raw bytes.
+   * @returns stored upload descriptor.
+   */
+  saveUpload(sessionId, rawName, buffer) {
+    this.requireSessionId(sessionId)
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new ExamError('上传的文件为空', 400, 'EXAM_UPLOAD_EMPTY')
+    }
+    if (buffer.length > this.maxUploadBytes) {
+      throw new ExamError(`单个文件不能超过 ${Math.round(this.maxUploadBytes / 1024 / 1024)} MiB`, 413, 'EXAM_UPLOAD_TOO_LARGE')
+    }
+    const dir = this.uploadsDirFor(sessionId)
+    fs.mkdirSync(dir, { recursive: true })
+    if (fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).length >= MAX_UPLOAD_FILES) {
+      throw new ExamError(`每个会话最多保留 ${MAX_UPLOAD_FILES} 个上传文件，请先移除不用的题库`, 409, 'EXAM_UPLOAD_LIMIT')
+    }
+    const original = String(rawName ?? '').trim() || 'upload.bin'
+    const safe = sanitizeUploadName(original)
+    const ext = path.extname(safe)
+    const stem = safe.slice(0, safe.length - ext.length)
+    let storedName = safe
+    let target = path.join(dir, storedName)
+    let serial = 2
+    while (fs.existsSync(target)) {
+      storedName = `${stem}-${serial}${ext}`
+      target = path.join(dir, storedName)
+      serial += 1
+    }
+    const temporary = `${target}.${process.pid}.${randomUUID()}.upload`
+    try {
+      fs.writeFileSync(temporary, buffer)
+      fs.renameSync(temporary, target)
+    } catch (error) {
+      try { fs.rmSync(temporary, { force: true }) } catch { /* best-effort cleanup */ }
+      throw new ExamError(`保存上传题库失败：${errorText(error)}`, 500, 'EXAM_UPLOAD_WRITE')
+    }
+    const info = fs.statSync(target)
+    return { name: original, storedName, path: target, size: info.size, uploadedAt: info.mtime.toISOString() }
+  }
+
+  /**
+   * Remove one stored upload from a Session's own directory only.
+   * @param sessionId - validated owning Session id.
+   * @param storedName - exact basename returned by saveUpload/listUploads.
+   * @returns whether a file was removed.
+   */
+  removeUpload(sessionId, storedName) {
+    this.requireSessionId(sessionId)
+    if (typeof storedName !== 'string' || storedName === '' || path.basename(storedName) !== storedName) {
+      throw new ExamError('无效的上传文件名', 400, 'EXAM_UPLOAD_NAME')
+    }
+    const dir = path.resolve(this.uploadsDirFor(sessionId))
+    const target = path.resolve(dir, storedName)
+    if (path.dirname(target) !== dir || !fs.existsSync(target)) return false
+    fs.rmSync(target, { force: true })
+    return true
   }
 
   /** @param sessionId - owning Session id. @returns fresh empty state. */
@@ -1113,7 +1241,10 @@ export class ExamService {
         throw new ExamError('当前轮次已交卷，请从成绩页选择“开始新一轮”', 409, 'EXAM_START_AFTER_SUBMIT')
       }
       const supplied = typeof prompt === 'string' ? prompt.trim() : ''
-      text = supplied === '' ? DEFAULT_START_PROMPT : supplied.slice(0, MAX_PROMPT_CHARS)
+      if (supplied.length > MAX_PROMPT_CHARS) {
+        throw new ExamError(`提示词过长：最多 ${MAX_PROMPT_CHARS} 个字符，请精简总提示、提醒说明或上传文件数`, 400, 'EXAM_PROMPT_TOO_LONG')
+      }
+      text = supplied === '' ? DEFAULT_START_PROMPT : supplied
     } else {
       throw new ExamError('mode 只能是 start 或 new_round', 400, 'EXAM_ASK_MODE_INVALID')
     }
@@ -1254,6 +1385,7 @@ export class ExamService {
       { path: '/dsh-exam/answers', handler: (request, response) => this.handleAnswers(request, response) },
       { path: '/dsh-exam/submit', handler: (request, response) => this.handleSubmit(request, response) },
       { path: '/dsh-exam/ask', handler: (request, response) => this.handleAsk(request, response) },
+      { path: '/dsh-exam/uploads', handler: (request, response) => this.handleUploads(request, response) },
     ]
   }
 
@@ -1348,6 +1480,33 @@ export class ExamService {
       return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
     }
   }
+
+  /**
+   * Uploaded question-bank files for the start page.
+   * GET lists, POST stores raw bytes (name in ?name=), DELETE removes one.
+   */
+  async handleUploads(request, response) {
+    if (this.rejectUnauthorized(request, response)) return
+    try {
+      const url = new URL(request.url ?? '/dsh-exam/uploads', 'http://127.0.0.1')
+      const sessionId = url.searchParams.get('sessionId') ?? ''
+      if (request.method === 'GET') {
+        return sendJson(response, 200, { ok: true, ...this.listUploads(sessionId) })
+      }
+      if (request.method === 'DELETE') {
+        const removed = this.removeUpload(sessionId, url.searchParams.get('storedName') ?? '')
+        return sendJson(response, 200, { ok: true, removed })
+      }
+      if (request.method !== 'POST') {
+        return sendJson(response, 405, { ok: false, error: '仅支持 GET、POST 或 DELETE', code: 'EXAM_METHOD' })
+      }
+      const buffer = await readBinaryBody(request, this.maxUploadBytes)
+      const file = this.saveUpload(sessionId, url.searchParams.get('name') ?? '', buffer)
+      return sendJson(response, 201, { ok: true, file })
+    } catch (error) {
+      return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
+    }
+  }
 }
 
 /**
@@ -1401,5 +1560,48 @@ export function readJsonBody(request) {
       }
     })
     request.on('error', (error) => fail(new ExamError(`读取请求体失败：${errorText(error)}`, 400, 'EXAM_BODY_READ')))
+  })
+}
+
+/**
+ * Read a bounded binary request body without text decoding.
+ * @param request - Node IncomingMessage or compatible double.
+ * @param maxBytes - maximum accepted byte count.
+ * @returns raw file bytes.
+ */
+export function readBinaryBody(request, maxBytes = MAX_UPLOAD_BYTES) {
+  return new Promise((resolve, rejectPromise) => {
+    const chunks = []
+    let bytes = 0
+    let settled = false
+    const fail = (error) => {
+      if (settled) return
+      settled = true
+      rejectPromise(error)
+    }
+    const declared = Number(request.headers?.['content-length'])
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      request.resume?.()
+      fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, 'EXAM_UPLOAD_TOO_LARGE'))
+      return
+    }
+    request.on('data', (chunk) => {
+      if (settled) return
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      bytes += buffer.length
+      if (bytes > maxBytes) {
+        chunks.length = 0
+        request.resume?.()
+        fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, 'EXAM_UPLOAD_TOO_LARGE'))
+        return
+      }
+      chunks.push(buffer)
+    })
+    request.on('end', () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks, bytes))
+    })
+    request.on('error', (error) => fail(new ExamError(`读取上传文件失败：${errorText(error)}`, 400, 'EXAM_UPLOAD_READ')))
   })
 }

@@ -26,8 +26,10 @@ window.__ModuleLoader__.load({
     const zh = {
       'brand': 'dsh-exam',
       'brand.sub': '智能模考',
-      'header.aiChat': 'AI 对话',
-      'header.aiChatTitle': '打开 AI 对话，查看讲评或继续交流',
+      'header.aiChat': '返回会话',
+      'header.aiChatTitle': '返回 AI 会话查看讲评或继续交流；右键此按钮或点旁边的小按钮可自定义',
+      'header.customize': '自定义按钮文案与总提示',
+      'header.customizeShort': '自定义',
       'header.return': '返回模考',
       'header.returnTitle': '返回 dsh-exam 模考页面',
       'header.round': '第 ',
@@ -46,19 +48,20 @@ window.__ModuleLoader__.load({
       'state.error': '无法读取模考状态',
       'empty.eyebrow': 'DSH-EXAM · 模拟考试',
       'empty.title': '准备好了，就开始一场模考',
-      'empty.desc': 'AI 读取你提供的规则与题库，按固定蓝图组卷。你在本页作答，交卷后 AI 会被自动唤醒，查询你的答卷并继续本轮讲评或开启新一轮。',
+      'empty.desc': '上传题库并补充提醒说明，或直接写提示词。AI 按当次规则校验蓝图并组卷；你在本页作答，交卷后 AI 会被自动唤醒，查询答卷并讲评本轮或开启新一轮。',
       'empty.feature.rules': '题型、配比由当次规则决定',
       'empty.feature.bank': 'AI 直接读取题库组卷',
       'empty.feature.save': '自动保存与逐题回顾',
       'empty.feature.wake': '交卷后自动唤醒 AI',
       'empty.promptLabel': '给 AI 的出题说明',
       'empty.promptHint': '题型、题量、分值与权重以你提供的规则为准；可补充题库文件路径、章节范围或配比。',
+      'empty.masterDefault': '你是本次模考的命题助手。请读取我提供的题库文件与考试规则，按当次规则使用 exam_generate 工具生成一套模考：题型、各题型题量、题目顺序、分值与折算权重都以规则为准，并在调用时传入 blueprint。题目必须来自题库、答案准确；生成后请告诉我开始作答。',
       'empty.start': '让 AI 出题',
       'empty.starting': '正在通知 AI…',
       'empty.waitingTitle': 'AI 正在读取题库并组卷',
-      'empty.waitingDesc': '100 道题需要一点时间。试卷发布后会自动出现在这里；也可以先打开 AI 对话查看进度。',
+      'empty.waitingDesc': '组卷需要一点时间。试卷发布后会自动出现在这里；也可以先点右上角返回会话查看进度。',
       'empty.step.read': '读取题库与规则',
-      'empty.step.make': '校验 50 / 30 / 20 题型分布',
+      'empty.step.make': '按当次规则校验题型、题量、分值与答案',
       'empty.step.publish': '发布到模考页面',
       'empty.remind': '再次提醒 AI 出题',
       'empty.askError': '通知 AI 出题失败：',
@@ -129,10 +132,10 @@ window.__ModuleLoader__.load({
       'result.colType': '题型',
       'result.colRight': '答对 / 题量',
       'result.colScore': '题型得分',
-      'result.aiNotified': '已唤醒 AI 继续本轮讲评。点击「查看 AI 讲评」或右上角「AI 对话」查看回复。',
-      'result.aiNewRound': '已交卷并唤醒 AI 开启新一轮。新试卷发布后会显示在这里，期间可打开 AI 对话。',
-      'result.aiDeferred': '交卷已保存。AI 当前离线，会话恢复后会自动收到结束通知；也可以打开 AI 对话。',
-      'result.aiFailed': '交卷已保存，但暂时没有唤醒 AI。请打开 AI 对话后继续。',
+      'result.aiNotified': '已唤醒 AI 继续本轮讲评。点击「查看 AI 讲评」或右上角「返回会话」查看回复。',
+      'result.aiNewRound': '已交卷并唤醒 AI 开启新一轮。新试卷发布后会显示在这里，期间可返回会话查看进度。',
+      'result.aiDeferred': '交卷已保存。AI 当前离线，会话恢复后会自动收到结束通知；也可以返回会话。',
+      'result.aiFailed': '交卷已保存，但暂时没有唤醒 AI。请返回会话后继续。',
       'result.openChat': '查看 AI 讲评',
       'result.openChatNew': '查看 AI 对话',
       'result.newRound': '开始新一轮',
@@ -154,12 +157,61 @@ window.__ModuleLoader__.load({
       'confirm.submitting': '正在交卷…',
       'confirm.error': '交卷失败：',
       'result.backToReview': '返回笔试详情',
+      'start.tabsAria': '出题方式',
+      'start.tab.upload': '上传题库',
+      'start.tab.direct': '直接写提示词',
+      'start.uploadLabel': '上传题库文件（可多选）',
+      'start.uploadCta': '选择题库文件',
+      'start.uploadDrop': '也可以把多个文件拖到这里',
+      'start.uploadHint': '支持 xlsx、csv、docx、pdf、txt、压缩包等；单个文件不超过 100 MiB，每个会话最多保留 50 个。上传后 AI 会用文件或终端工具读取这些本地文件。',
+      'start.uploadEmpty': '还没有已上传的文件',
+      'start.uploading': '上传中…',
+      'start.uploadReady': '已就绪',
+      'start.removeFile': '移除',
+      'start.removeFileTitle': '从本次出题和 Host 上传目录中移除该文件',
+      'start.uploadTooLarge': '文件过大：',
+      'start.uploadFailed': '上传失败：',
+      'start.filesRequired': '请先上传至少一个题库文件，或切换到“直接写提示词”。',
+      'start.reminderLabel': '提醒说明（可选）',
+      'start.reminderPlaceholder': '例如：优先抽取第 1–4 章、难度中等；遇到不确定的题不要选；生成后先不要公布答案。',
+      'start.reminderHint': '提醒说明会追加到最终提示词的文件清单之后，不会改写你的总提示。',
+      'start.masterLabel': '总提示（可自定义）',
+      'start.masterHint': '总提示是上传题库模式复用的基础出题指令；可直接修改，也可保存为默认值。',
+      'start.saveMaster': '保存为默认总提示',
+      'start.masterSaved': '已保存为默认',
+      'start.previewLabel': '最终提示词预览',
+      'start.previewHint': '这是将发送给 AI 的完整提示词：总提示 + 已上传文件清单 + 自动出题要求 + 提醒说明。',
+      'start.copyPreview': '复制预览',
+      'start.copied': '已复制',
+      'start.copyFailed': '复制失败，请手动选择预览文本。',
+      'start.directLabel': '给 AI 的完整提示词',
+      'start.directHint': '直接发送这里的内容，不会自动附加文件清单或提醒说明。',
+      'start.fillTemplate': '填入通用模板',
+      'start.autoFilesHeading': '【已上传的题库文件】',
+      'start.autoFilesInstruction': '请使用文件或终端工具读取上述文件；如果是压缩包，请先解压到工作目录再读取。不要修改原始题库。',
+      'start.autoRulesHeading': '【本次出题要求】',
+      'start.autoRules': '请先读取考试规则与题库，核对各题型实际可用题量，再调用 exam_generate 发布试卷；按规则传入 blueprint。不得编题或提前公布答案；若规则包含无法自动判分的开放论述题，请先向我说明。',
+      'start.autoReminderHeading': '【本次提醒说明】',
+      'settings.title': '自定义按钮与总提示',
+      'settings.desc': '设置仅保存在当前浏览器，并立即用于模考页、会话标题栏与上传题库模式。',
+      'settings.returnLabel': '右上角「返回会话」按钮文案',
+      'settings.returnPlaceholder': '返回会话',
+      'settings.backLabel': '会话标题栏「返回模考」按钮文案',
+      'settings.backPlaceholder': '返回模考',
+      'settings.masterLabel': '总提示',
+      'settings.masterHint': '总提示会与已上传文件清单、自动出题要求、提醒说明拼成最终提示词。留空使用内置默认值。',
+      'settings.inheritHint': '留空即使用默认文案',
+      'settings.save': '保存自定义',
+      'settings.cancel': '取消',
+      'settings.reset': '恢复默认',
     }
     const en = {
       'brand': 'dsh-exam',
       'brand.sub': 'Mock exams',
-      'header.aiChat': 'AI chat',
-      'header.aiChatTitle': 'Open AI chat to read feedback or keep talking',
+      'header.aiChat': 'Back to chat',
+      'header.aiChatTitle': 'Return to the AI conversation for feedback or follow-up; right-click or use the adjacent button to customize',
+      'header.customize': 'Customize button labels and master prompt',
+      'header.customizeShort': 'Customize',
       'header.return': 'Back to exam',
       'header.returnTitle': 'Return to the dsh-exam mock-exam page',
       'header.round': 'Round ',
@@ -178,19 +230,20 @@ window.__ModuleLoader__.load({
       'state.error': 'Could not read exam state',
       'empty.eyebrow': 'DSH-EXAM · MOCK EXAM',
       'empty.title': 'Ready for a timed run-through?',
-      'empty.desc': 'AI reads the rules and question bank you provide, then builds the paper to the fixed blueprint. Answer here; when you submit, AI wakes up, reads your answer sheet through its tool, and either reviews this round or starts a new one.',
+      'empty.desc': 'Upload question banks with optional reminders, or write a prompt directly. AI validates the blueprint against your rules and composes the paper; answer here, then submitting wakes AI to review this round or start another.',
       'empty.feature.rules': 'Types and counts come from this exam\'s rules',
       'empty.feature.bank': 'AI reads the question bank itself',
       'empty.feature.save': 'Autosave and per-question review',
       'empty.feature.wake': 'AI wakes up when you submit',
       'empty.promptLabel': 'Instructions for AI',
       'empty.promptHint': 'Question types, counts, points and weight all follow your rules; add the bank path, chapter scope or blueprint if needed.',
+      'empty.masterDefault': 'You are the exam author for this mock exam. Read the question-bank files and exam rules I provide, then use exam_generate to compose a paper that follows those rules: question types, counts, order, points and final-score weight all come from the rules, and you must pass the blueprint. Use real questions from the bank with accurate answers; tell me when the paper is ready to answer.',
       'empty.start': 'Ask AI to compose',
       'empty.starting': 'Notifying AI…',
       'empty.waitingTitle': 'AI is reading the bank and composing your paper',
-      'empty.waitingDesc': '100 questions take a moment. The exam will appear here automatically; you can watch progress in AI chat in the meantime.',
+      'empty.waitingDesc': 'Composing takes a moment. The exam will appear here automatically; you can use Back to chat at the upper right to watch progress in the meantime.',
       'empty.step.read': 'Read bank and rules',
-      'empty.step.make': 'Validate 50 / 30 / 20 blueprint',
+      'empty.step.make': 'Validate types, counts, points and answers against the rules',
       'empty.step.publish': 'Publish to the exam page',
       'empty.remind': 'Remind AI to compose again',
       'empty.askError': 'Could not ask AI to compose: ',
@@ -261,10 +314,10 @@ window.__ModuleLoader__.load({
       'result.colType': 'Type',
       'result.colRight': 'Correct / total',
       'result.colScore': 'Points',
-      'result.aiNotified': 'AI has been woken to review this round. Choose “View AI feedback” or “AI chat” in the header to read the reply.',
-      'result.aiNewRound': 'Submitted and AI has been woken to compose the next round. The new paper will appear here; you can open AI chat meanwhile.',
-      'result.aiDeferred': 'Submission saved. AI is offline right now; it will receive the end notice when the Session resumes. You can also open AI chat.',
-      'result.aiFailed': 'Submission saved, but AI could not be woken yet. Open AI chat to continue.',
+      'result.aiNotified': 'AI has been woken to review this round. Choose “View AI feedback” or “Back to chat” in the header to read the reply.',
+      'result.aiNewRound': 'Submitted and AI has been woken to compose the next round. The new paper will appear here; you can return to chat meanwhile.',
+      'result.aiDeferred': 'Submission saved. AI is offline right now; it will receive the end notice when the Session resumes. You can also return to chat.',
+      'result.aiFailed': 'Submission saved, but AI could not be woken yet. Return to chat to continue.',
       'result.openChat': 'View AI feedback',
       'result.openChatNew': 'Open AI chat',
       'result.newRound': 'Start a new round',
@@ -286,6 +339,53 @@ window.__ModuleLoader__.load({
       'confirm.submitting': 'Submitting…',
       'confirm.error': 'Submission failed: ',
       'result.backToReview': 'Back to paper review',
+      'start.tabsAria': 'Question-bank setup method',
+      'start.tab.upload': 'Upload banks',
+      'start.tab.direct': 'Write a prompt',
+      'start.uploadLabel': 'Upload question-bank files (multiple allowed)',
+      'start.uploadCta': 'Choose files',
+      'start.uploadDrop': 'or drop several files here',
+      'start.uploadHint': 'xlsx, csv, docx, pdf, txt, archives and more; up to 100 MiB each and 50 files per Session. AI reads them by their local paths using file or terminal tools.',
+      'start.uploadEmpty': 'No files uploaded yet',
+      'start.uploading': 'Uploading…',
+      'start.uploadReady': 'Ready',
+      'start.removeFile': 'Remove',
+      'start.removeFileTitle': 'Remove this file from the prompt and the Host upload directory',
+      'start.uploadTooLarge': 'File too large: ',
+      'start.uploadFailed': 'Upload failed: ',
+      'start.filesRequired': 'Upload at least one question-bank file first, or switch to “Write a prompt”.',
+      'start.reminderLabel': 'Reminder notes (optional)',
+      'start.reminderPlaceholder': 'For example: prefer chapters 1–4 and medium difficulty; skip uncertain answers; do not reveal the answer key yet.',
+      'start.reminderHint': 'Notes are appended after the uploaded-file list in the final prompt without rewriting your master prompt.',
+      'start.masterLabel': 'Master prompt (customizable)',
+      'start.masterHint': 'The reusable base instruction for uploaded-bank mode; edit it freely or save it as the default.',
+      'start.saveMaster': 'Save as default master prompt',
+      'start.masterSaved': 'Saved as default',
+      'start.previewLabel': 'Final prompt preview',
+      'start.previewHint': 'The complete prompt sent to AI: master prompt + uploaded file list + automatic exam instructions + reminder notes.',
+      'start.copyPreview': 'Copy preview',
+      'start.copied': 'Copied',
+      'start.copyFailed': 'Copy failed; select the preview text manually.',
+      'start.directLabel': 'Complete prompt to AI',
+      'start.directHint': 'Sends exactly this text without adding the file list or reminder notes.',
+      'start.fillTemplate': 'Insert general template',
+      'start.autoFilesHeading': '[Uploaded question-bank files]',
+      'start.autoFilesInstruction': 'Read these files with file or terminal tools. If one is an archive, extract it into the working directory first. Do not modify the original banks.',
+      'start.autoRulesHeading': '[Exam-generation requirements]',
+      'start.autoRules': 'Read the exam rules and banks first, check how many usable questions exist for each type, then call exam_generate with a blueprint that follows the rules. Never invent questions or reveal answers early. If the rules ask for open-ended subjective questions that cannot be auto-graded, explain that to me first.',
+      'start.autoReminderHeading': '[Reminder notes for this exam]',
+      'settings.title': 'Customize buttons and master prompt',
+      'settings.desc': 'Stored only in this browser and applied immediately to the exam page, Session header, and upload mode.',
+      'settings.returnLabel': 'Upper-right “Back to chat” button label',
+      'settings.returnPlaceholder': 'Back to chat',
+      'settings.backLabel': 'Session-header “Back to exam” button label',
+      'settings.backPlaceholder': 'Back to exam',
+      'settings.masterLabel': 'Master prompt',
+      'settings.masterHint': 'Combined with the uploaded-file list, automatic requirements, and reminder notes. Leave blank for the built-in default.',
+      'settings.inheritHint': 'Leave blank to use the default label',
+      'settings.save': 'Save customization',
+      'settings.cancel': 'Cancel',
+      'settings.reset': 'Restore defaults',
     }
 
     // ── presentation ───────────────────────────────────────────────────────
@@ -329,9 +429,10 @@ window.__ModuleLoader__.load({
       '.dshx_spinner{display:inline-block;width:28px;height:28px;flex:none;border-radius:50%;border:3px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-brand-primary);animation:dshx-spin .85s linear infinite}',
       '.dshx_spinnerSmall{display:inline-block;width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);border-top-color:currentColor;animation:dshx-spin .85s linear infinite}',
       '@keyframes dshx-spin{to{transform:rotate(360deg)}}',
-      '.dshx_center{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto}',
-      '.dshx_startCard{width:100%;max-width:800px;display:flex;flex-direction:column;gap:20px;padding:clamp(24px,4vw,42px);',
+      '.dshx_center{flex:1;min-height:0;display:flex;align-items:safe center;justify-content:center;padding:24px;overflow:auto}',
+      '.dshx_startCard{width:100%;max-width:810px;display:flex;flex-direction:column;gap:20px;padding:clamp(24px,4vw,42px);',
       'border:1px solid var(--dsw-alias-border-l1);border-radius:22px;background:var(--dsw-alias-bg-layer-1)}',
+      '.dshx_startWide{max-width:940px;gap:17px;padding:clamp(22px,3.2vw,34px)}',
       '.dshx_heroMark{display:grid;place-items:center;width:56px;height:56px;border-radius:17px;',
       'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary)}',
       '.dshx_eyebrow{font-size:12px;line-height:18px;font-weight:700;letter-spacing:.1em;color:var(--dsw-alias-brand-primary)}',
@@ -350,6 +451,57 @@ window.__ModuleLoader__.load({
       '.dshx_ta::placeholder{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}',
       '.dshx_startActions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}',
       '.dshx_startActions .dshx_btn{min-height:42px;padding:9px 18px;border-radius:12px;font-size:14px}',
+      '.dshx_tabs{display:flex;flex-wrap:wrap;align-self:flex-start;gap:4px;padding:4px;border:1px solid var(--dsw-alias-border-l1);',
+      'border-radius:12px;background:var(--dsw-alias-bg-layer-2)}',
+      '.dshx_tab{border:0;border-radius:8px;padding:7px 15px;background:transparent;color:var(--dsw-alias-label-secondary);',
+      'font:inherit;font-size:13px;line-height:20px;font-weight:600;cursor:pointer}',
+      '.dshx_tab:hover{color:var(--dsw-alias-label-primary)}',
+      '.dshx_tab[data-active="true"]{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);',
+      'box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent)}',
+      '.dshx_tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.dshx_uploadBox{display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px dashed var(--dsw-alias-border-l2);',
+      'border-radius:14px;background:var(--dsw-alias-bg-layer-2);transition:border-color .12s ease,background-color .12s ease}',
+      '.dshx_uploadBox[data-drag="true"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-layer-1))}',
+      '.dshx_uploadIcon{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;border:1px solid var(--dsw-alias-border-l2);',
+      'background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary)}',
+      '.dshx_uploadText{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0}',
+      '.dshx_uploadTitle{font-size:14px;line-height:21px;font-weight:650;color:var(--dsw-alias-label-primary)}',
+      '.dshx_uploadSub{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
+      '.dshx_uploadBtn{min-height:36px;flex:none}',
+      '.dshx_fileList{display:flex;flex-direction:column;gap:6px}',
+      '.dshx_file{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px 7px 10px;border:1px solid var(--dsw-alias-border-l1);',
+      'border-radius:10px;background:var(--dsw-alias-bg-layer-2);font-size:13px;line-height:20px}',
+      '.dshx_fileIcon{display:grid;place-items:center;flex:none;color:var(--dsw-alias-brand-primary)}',
+      '.dshx_fileName{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}',
+      '.dshx_fileMeta{flex:none;font-size:11px;line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap}',
+      '.dshx_fileState{flex:none;font-size:11px;line-height:18px;color:var(--dsw-alias-state-success-primary);white-space:nowrap}',
+      '.dshx_fileState[data-state="uploading"]{color:var(--dsw-alias-brand-primary)}',
+      '.dshx_fileState[data-state="error"]{color:var(--dsw-alias-state-error-primary)}',
+      '.dshx_fileRemove{display:grid;place-items:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:7px;',
+      'background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}',
+      '.dshx_fileRemove:hover:not(:disabled){background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-state-error-primary)}',
+      '.dshx_fileRemove:disabled{opacity:.45;cursor:not-allowed}',
+      '.dshx_uploadEmpty{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);padding:1px 2px}',
+      '.dshx_fieldHead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}',
+      '.dshx_input{width:100%;height:40px;padding:8px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;',
+      'background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px}',
+      '.dshx_input::placeholder{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}',
+      '.dshx_input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
+      '.dshx_taSmall{min-height:78px}',
+      '.dshx_previewWrap{border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-base);overflow:hidden}',
+      '.dshx_previewHead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px 7px 12px;',
+      'border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}',
+      '.dshx_previewTitle{font-size:12px;line-height:18px;font-weight:650;color:var(--dsw-alias-label-primary)}',
+      '.dshx_previewActions{display:flex;align-items:center;gap:8px;flex:none}',
+      '.dshx_copyNote{font-size:11px;line-height:18px;color:var(--dsw-alias-state-success-primary)}',
+      '.dshx_pre{margin:0;max-height:190px;overflow:auto;padding:11px 13px;white-space:pre-wrap;overflow-wrap:anywhere;',
+      'font:inherit;font-size:13px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
+      '.dshx_preEmpty{color:var(--dsw-alias-label-secondary)}',
+      '.dshx_headerBtns{display:flex;align-items:center;gap:5px;flex:none}',
+      '.dshx_iconBtn{width:34px;padding:0;flex:none}',
+      '.dshx_settingsCard{width:min(640px,100%)}',
+      '.dshx_field{display:flex;flex-direction:column;gap:6px}',
+      '.dshx_footSpacer{flex:1 1 auto}',
       '.dshx_error{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.6;',
       'border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 42%,var(--dsw-alias-border-l1));',
       'background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}',
@@ -508,12 +660,14 @@ window.__ModuleLoader__.load({
       '.dshx_choiceTitle{font-size:14px;line-height:20px;font-weight:650}',
       '.dshx_choiceHint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
       '.dshx_modalFoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;padding-top:2px}',
+      '.dshx_modalFoot .dshx_btn{min-height:36px}',
       '@media (max-width:900px){.dshx_body{grid-template-columns:minmax(0,1fr);overflow:auto;padding:16px}',
       '.dshx_mainCol,.dshx_sideCol{overflow:visible}.dshx_qcard{min-height:0;padding:20px}',
       '.dshx_sideCol{order:2}.dshx_scoreBox{align-items:flex-start;min-width:0}',
       '.dshx_resultCard{padding:20px}}',
       '@media (max-width:560px){.dshx_header{padding:8px 12px;gap:8px}.dshx_brandSub,.dshx_save{display:none}',
       '.dshx_stats{grid-template-columns:repeat(2,minmax(0,1fr))}.dshx_startCard{padding:22px 18px}',
+      '.dshx_uploadBox{align-items:flex-start;flex-wrap:wrap}.dshx_uploadBtn{width:100%}.dshx_fileMeta{display:none}',
       '.dshx_body{padding:12px;gap:12px}.dshx_qcard{padding:18px 16px;gap:14px}.dshx_modal{padding:20px 16px}',
       '.dshx_choice{align-items:flex-start}.dshx_scoreValue{font-size:38px}}',
       '@media (prefers-reduced-motion:reduce){.dshx_spinner,.dshx_spinnerSmall{animation:none}.dshx_btn,.dshx_qbtn,.dshx_progressFill{transition:none}}',
@@ -544,12 +698,90 @@ window.__ModuleLoader__.load({
       if (name === 'spark') return h('svg', { ...common, fill: 'currentColor', stroke: 'none' }, h('path', { d: 'M12 2.8c.5 4.6 2.4 6.7 7.2 7.2-4.8.5-6.7 2.6-7.2 7.2-.5-4.6-2.4-6.7-7.2-7.2 4.8-.5 6.7-2.6 7.2-7.2Zm6.2 12.7c.2 2 .9 2.8 2.8 3-1.9.2-2.6 1-2.8 3-.2-2-.9-2.8-2.8-3 1.9-.2 2.6-1 2.8-3Z' }))
       if (name === 'exam') return h('svg', common, h('path', { d: 'M7 3.5h8l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1Z' }), h('path', { d: 'M14.5 3.5V8H19M8.5 12h7M8.5 15.5h4.2' }))
       if (name === 'arrowUp') return h('svg', common, h('path', { d: 'M12 19V5m0 0-5.5 5.5M12 5l5.5 5.5' }))
+      if (name === 'upload') return h('svg', common, h('path', { d: 'M12 15.5V4.5m0 0-4.5 4.5M12 4.5l4.5 4.5M5 15v3.2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V15' }))
+      if (name === 'file') return h('svg', common, h('path', { d: 'M7 3.5h7l4.5 4.5V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5Z' }), h('path', { d: 'M13.8 3.7V8.3h4.6' }))
+      if (name === 'close') return h('svg', common, h('path', { d: 'm7 7 10 10M17 7 7 17' }))
+      if (name === 'sliders') return h('svg', common, h('path', { d: 'M4 7h4M12 7h8M4 17h7M15 17h5' }), h('circle', { cx: 10, cy: 7, r: 2 }), h('circle', { cx: 13, cy: 17, r: 2 }))
+      if (name === 'copy') return h('svg', common, h('rect', { x: 8.5, y: 8.5, width: 10.5, height: 11, rx: 1.8 }), h('path', { d: 'M15.5 8.5V6.8A1.8 1.8 0 0 0 13.7 5H6.8A1.8 1.8 0 0 0 5 6.8v9.4a1.8 1.8 0 0 0 1.8 1.8h1.7' }))
       return h('svg', common, h('circle', { cx: 12, cy: 12, r: 7 }))
     }
 
     /** @param props - slot props with locale-bound `t`. @returns localized text. */
     function translatorOf(props) {
       return typeof props.t === 'function' ? props.t : (key) => key
+    }
+
+    const PREFS_KEY = 'dsh-exam:ui-prefs'
+    const PREFS_EVENT = 'dsh-exam:prefs'
+    const DEFAULT_UPLOAD_MAX = 100 * 1024 * 1024
+
+    /** @returns {{returnLabel:string, backToExamLabel:string, masterPrompt:string}} browser-local UI settings. */
+    function readPrefs() {
+      const empty = { returnLabel: '', backToExamLabel: '', masterPrompt: '' }
+      try {
+        const parsed = JSON.parse(window.localStorage.getItem(PREFS_KEY) || '{}')
+        if (parsed === null || typeof parsed !== 'object') return empty
+        return {
+          returnLabel: typeof parsed.returnLabel === 'string' ? parsed.returnLabel : '',
+          backToExamLabel: typeof parsed.backToExamLabel === 'string' ? parsed.backToExamLabel : '',
+          masterPrompt: typeof parsed.masterPrompt === 'string' ? parsed.masterPrompt : '',
+        }
+      } catch {
+        return empty
+      }
+    }
+
+    /** @param patch - preference fields to merge. @returns saved preferences. */
+    function updatePrefs(patch) {
+      const next = { ...readPrefs(), ...patch }
+      try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(next)) } catch { /* storage unavailable */ }
+      try { window.dispatchEvent(new CustomEvent(PREFS_EVENT)) } catch { /* no window in some tests */ }
+      return next
+    }
+
+    /** @returns reactive browser-local UI preferences. */
+    function useUiPrefs() {
+      const [prefs, setPrefs] = React.useState(readPrefs)
+      React.useEffect(() => {
+        const sync = () => setPrefs(readPrefs())
+        window.addEventListener(PREFS_EVENT, sync)
+        window.addEventListener('storage', sync)
+        return () => {
+          window.removeEventListener(PREFS_EVENT, sync)
+          window.removeEventListener('storage', sync)
+        }
+      }, [])
+      return prefs
+    }
+
+    /** @param bytes - byte count. @returns readable size. */
+    function formatBytes(bytes) {
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes)) return ''
+      if (bytes < 1024) return String(bytes) + ' B'
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+      return (bytes / 1024 / 1024).toFixed(1) + ' MiB'
+    }
+
+    /**
+     * Compose the exact prompt preview that is sent in uploaded-bank mode.
+     * @param t - translator.
+     * @param input - master prompt, reminder notes and ready uploads.
+     * @returns final prompt text.
+     */
+    function composeUploadPrompt(t, { master, reminder, files }) {
+      const parts = [String(master ?? '').trim()]
+      if (Array.isArray(files) && files.length > 0) {
+        parts.push([
+          t('start.autoFilesHeading'),
+          ...files.map((file, index) => String(index + 1) + '. ' + file.path),
+          t('start.autoFilesInstruction'),
+        ].join('\n'))
+      }
+      parts.push(t('start.autoRulesHeading') + '\n' + t('start.autoRules'))
+      if (String(reminder ?? '').trim() !== '') {
+        parts.push(t('start.autoReminderHeading') + '\n' + String(reminder).trim())
+      }
+      return parts.filter((part) => part !== '').join('\n\n')
     }
 
     const KNOWN_TYPE_KEYS = {
@@ -667,7 +899,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Branded top strip shared by every view. */
-    function Header({ t, statusTone, statusText, roundNumber, saveState, onOpenChat, onRetrySave }) {
+    function Header({ t, statusTone, statusText, roundNumber, saveState, onOpenChat, onRetrySave, returnLabel, onCustomize }) {
       return h('header', { className: 'dshx_header' },
         h('div', { className: 'dshx_brand' },
           h('span', { className: 'dshx_mark', 'aria-hidden': true }, h(Icon, { name: 'exam', size: 17 })),
@@ -688,22 +920,233 @@ window.__ModuleLoader__.load({
                 typeof onRetrySave === 'function' ? h('button', { type: 'button', className: 'dshx_clear', onClick: onRetrySave }, t('save.retry')) : null)
               : null,
         onOpenChat !== undefined
-          ? h('button', { type: 'button', className: 'dshx_btn', title: t('header.aiChatTitle'), onClick: onOpenChat, 'data-testid': 'exam-open-chat' },
-            h(Icon, { name: 'chat', size: 15 }), t('header.aiChat'))
+          ? h('div', { className: 'dshx_headerBtns' },
+            h('button', {
+              type: 'button',
+              className: 'dshx_btn',
+              title: t('header.aiChatTitle'),
+              onClick: onOpenChat,
+              onContextMenu: (event) => { if (typeof onCustomize === 'function') { event.preventDefault(); onCustomize() } },
+              'data-testid': 'exam-open-chat',
+            }, h(Icon, { name: 'chat', size: 15 }), returnLabel || t('header.aiChat')),
+            typeof onCustomize === 'function'
+              ? h('button', {
+                type: 'button',
+                className: 'dshx_btn dshx_iconBtn',
+                title: t('header.customize'),
+                'aria-label': t('header.customize'),
+                onClick: onCustomize,
+                'data-testid': 'exam-customize',
+              }, h(Icon, { name: 'sliders', size: 16 }))
+              : null)
           : null)
     }
 
     /** Empty state: brief + prompt editor + waiting indicator. */
-    function StartView({ t, prompt, onPrompt, onStart, asking, canRemind, askError, askSentAt, onRemind }) {
+    function StartView({
+      t, startMode, onMode, masterPrompt, onMasterPrompt, reminder, onReminder,
+      customPrompt, onCustomPrompt, files, onUploadFiles, uploadError, onRemoveFile,
+      maxUploadBytes, preview, onStart, asking, canRemind, askError, askSentAt, onRemind,
+      onSaveMaster, masterSaved,
+    }) {
       const [now, setNow] = React.useState(Date.now())
+      const [dragging, setDragging] = React.useState(false)
+      const [copyNote, setCopyNote] = React.useState('')
+      const fileInput = React.useRef(null)
       React.useEffect(() => {
         if (!asking) return undefined
         const timer = setInterval(() => setNow(Date.now()), 1000)
         return () => clearInterval(timer)
       }, [asking])
+      React.useEffect(() => {
+        if (copyNote === '') return undefined
+        const timer = setTimeout(() => setCopyNote(''), 1800)
+        return () => clearTimeout(timer)
+      }, [copyNote])
       const waited = asking ? Math.max(0, Math.floor((now - askSentAt) / 1000)) : 0
+      const uploading = files.some((file) => file.status === 'uploading')
+      const readyFiles = files.filter((file) => file.status === 'ready')
+      const limitMiB = Math.round((maxUploadBytes || DEFAULT_UPLOAD_MAX) / 1024 / 1024)
+
+      const copyPreview = async () => {
+        try {
+          await navigator.clipboard.writeText(preview)
+          setCopyNote(t('start.copied'))
+        } catch {
+          setCopyNote(t('start.copyFailed'))
+        }
+      }
+      const chooseFiles = (list) => {
+        const selected = Array.from(list ?? [])
+        if (selected.length > 0) onUploadFiles(selected)
+      }
+      const uploadArea = h(React.Fragment, null,
+        h('div', { className: 'dshx_field' },
+          h('div', { className: 'dshx_label' }, t('start.uploadLabel')),
+          h('input', {
+            ref: fileInput,
+            type: 'file',
+            multiple: true,
+            accept: '.xlsx,.xls,.xlsm,.csv,.tsv,.ods,.doc,.docx,.pdf,.txt,.md,.json,.rar,.zip,.7z,.ppt,.pptx',
+            style: { display: 'none' },
+            'data-testid': 'exam-upload-input',
+            onChange: (event) => {
+              chooseFiles(event.target.files)
+              event.target.value = ''
+            },
+          }),
+          h('div', {
+            className: 'dshx_uploadBox',
+            'data-drag': dragging ? 'true' : 'false',
+            'data-testid': 'exam-upload-box',
+            onDragEnter: (event) => { event.preventDefault(); setDragging(true) },
+            onDragOver: (event) => { event.preventDefault(); setDragging(true) },
+            onDragLeave: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) },
+            onDrop: (event) => {
+              event.preventDefault()
+              setDragging(false)
+              chooseFiles(event.dataTransfer?.files)
+            },
+          },
+          h('span', { className: 'dshx_uploadIcon', 'aria-hidden': true }, h(Icon, { name: 'upload', size: 19 })),
+          h('span', { className: 'dshx_uploadText' },
+            h('span', { className: 'dshx_uploadTitle' }, t('start.uploadCta')),
+            h('span', { className: 'dshx_uploadSub' }, t('start.uploadDrop'))),
+          h('button', {
+            type: 'button',
+            className: 'dshx_btn dshx_uploadBtn',
+            disabled: uploading,
+            onClick: () => fileInput.current?.click(),
+          }, h(Icon, { name: 'upload', size: 15 }), uploading ? t('start.uploading') : t('start.uploadCta'))),
+          h('div', { className: 'dshx_hint' }, t('start.uploadHint').replace('100 MiB', limitMiB + ' MiB'))),
+        uploadError !== '' ? h('div', { className: 'dshx_error', role: 'alert', 'data-testid': 'exam-upload-error' }, t('start.uploadFailed') + uploadError) : null,
+        files.length === 0
+          ? h('div', { className: 'dshx_uploadEmpty' }, t('start.uploadEmpty'))
+          : h('div', { className: 'dshx_fileList', 'data-testid': 'exam-upload-list' }, files.map((file) =>
+            h('div', { key: file.id, className: 'dshx_file', 'data-upload-state': file.status },
+              h('span', { className: 'dshx_fileIcon', 'aria-hidden': true }, file.status === 'uploading' ? h('span', { className: 'dshx_spinnerSmall' }) : h(Icon, { name: 'file', size: 16 })),
+              h('span', { className: 'dshx_fileName', title: file.path || file.name }, file.name),
+              file.status === 'uploading'
+                ? h('span', { className: 'dshx_fileState', 'data-state': 'uploading' }, t('start.uploading'))
+                : h(React.Fragment, null,
+                  h('span', { className: 'dshx_fileMeta' }, formatBytes(file.size)),
+                  h('span', { className: 'dshx_fileState' }, t('start.uploadReady'))),
+              file.status === 'uploading'
+                ? null
+                : h('button', {
+                  type: 'button',
+                  className: 'dshx_fileRemove',
+                  title: t('start.removeFileTitle'),
+                  'aria-label': t('start.removeFile') + ' ' + file.name,
+                  disabled: uploading,
+                  onClick: () => onRemoveFile(file),
+                }, h(Icon, { name: 'close', size: 14 }))))))
+
+      const previewArea = h('div', { className: 'dshx_field' },
+        h('div', { className: 'dshx_fieldHead' },
+          h('span', { className: 'dshx_label' }, t('start.previewLabel')),
+          h('span', { className: 'dshx_hint' }, t('start.previewHint'))),
+        h('div', { className: 'dshx_previewWrap' },
+          h('div', { className: 'dshx_previewHead' },
+            h('span', { className: 'dshx_previewTitle' }, t('start.previewLabel')),
+            h('span', { className: 'dshx_previewActions' },
+              copyNote !== '' ? h('span', { className: 'dshx_copyNote', role: 'status' }, copyNote) : null,
+              h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'quiet', onClick: copyPreview, 'data-testid': 'exam-copy-preview' },
+                h(Icon, { name: 'copy', size: 14 }), t('start.copyPreview')))),
+          h('pre', { className: 'dshx_pre' + (preview === '' ? ' dshx_preEmpty' : ''), 'data-testid': 'exam-prompt-preview' }, preview === '' ? t('start.uploadEmpty') : preview)))
+
+      let form
+      if (startMode === 'direct') {
+        form = h(React.Fragment, null,
+          h('div', { className: 'dshx_form' },
+            h('div', { className: 'dshx_fieldHead' },
+              h('label', { className: 'dshx_label', htmlFor: 'dshx-direct-prompt' }, t('start.directLabel')),
+              h('button', {
+                type: 'button',
+                className: 'dshx_btn',
+                'data-kind': 'quiet',
+                onClick: () => onCustomPrompt(t('empty.masterDefault')),
+              }, h(Icon, { name: 'refresh', size: 14 }), t('start.fillTemplate'))),
+            h('textarea', {
+              id: 'dshx-direct-prompt',
+              className: 'dshx_ta',
+              'data-testid': 'exam-direct-prompt',
+              value: customPrompt,
+              onChange: (event) => onCustomPrompt(event.target.value),
+              placeholder: t('empty.promptHint'),
+              spellCheck: false,
+              maxLength: 64000,
+            }),
+            h('div', { className: 'dshx_hint' }, t('start.directHint'))),
+          askError !== null && askError !== ''
+            ? h('div', { className: 'dshx_error', role: 'alert', 'data-testid': 'exam-ask-error' }, t('empty.askError') + askError)
+            : null,
+          h('div', { className: 'dshx_startActions' },
+            h('button', {
+              type: 'button',
+              className: 'dshx_btn',
+              'data-kind': 'primary',
+              'data-testid': 'exam-start',
+              disabled: asking || customPrompt.trim() === '',
+              onClick: () => onStart('direct'),
+            }, h(Icon, { name: 'spark', size: 16 }), asking ? t('empty.starting') : t('empty.start'))))
+      } else {
+        form = h(React.Fragment, null,
+          uploadArea,
+          h('div', { className: 'dshx_form' },
+            h('label', { className: 'dshx_label', htmlFor: 'dshx-reminder' }, t('start.reminderLabel')),
+            h('textarea', {
+              id: 'dshx-reminder',
+              className: 'dshx_ta dshx_taSmall',
+              'data-testid': 'exam-reminder',
+              value: reminder,
+              onChange: (event) => onReminder(event.target.value),
+              placeholder: t('start.reminderPlaceholder'),
+              spellCheck: false,
+              maxLength: 4000,
+            }),
+            h('div', { className: 'dshx_hint' }, t('start.reminderHint'))),
+          h('div', { className: 'dshx_form' },
+            h('div', { className: 'dshx_fieldHead' },
+              h('label', { className: 'dshx_label', htmlFor: 'dshx-master-prompt' }, t('start.masterLabel')),
+              h('span', { className: 'dshx_previewActions' },
+                masterSaved ? h('span', { className: 'dshx_copyNote', role: 'status' }, t('start.masterSaved')) : null,
+                h('button', {
+                  type: 'button',
+                  className: 'dshx_btn',
+                  'data-kind': 'quiet',
+                  onClick: onSaveMaster,
+                  'data-testid': 'exam-save-master',
+                }, h(Icon, { name: 'copy', size: 14 }), t('start.saveMaster')))),
+            h('textarea', {
+              id: 'dshx-master-prompt',
+              className: 'dshx_ta dshx_taSmall',
+              'data-testid': 'exam-master-prompt',
+              value: masterPrompt,
+              onChange: (event) => onMasterPrompt(event.target.value),
+              placeholder: t('empty.masterDefault'),
+              spellCheck: false,
+              maxLength: 10000,
+            }),
+            h('div', { className: 'dshx_hint' }, t('start.masterHint'))),
+          previewArea,
+          askError !== null && askError !== ''
+            ? h('div', { className: 'dshx_error', role: 'alert', 'data-testid': 'exam-ask-error' }, askError.startsWith('__local__') ? askError.slice(9) : t('empty.askError') + askError)
+            : null,
+          h('div', { className: 'dshx_startActions' },
+            h('button', {
+              type: 'button',
+              className: 'dshx_btn',
+              'data-kind': 'primary',
+              'data-testid': 'exam-start',
+              disabled: asking || uploading || readyFiles.length === 0,
+              onClick: () => onStart('upload'),
+            }, h(Icon, { name: 'spark', size: 16 }), asking ? t('empty.starting') : t('empty.start')),
+            h('span', { className: 'dshx_hint' }, readyFiles.length > 0 ? String(readyFiles.length) + ' · ' + t('start.uploadReady') : t('start.uploadEmpty'))))
+      }
+
       return h('div', { className: 'dshx_center' },
-        h('section', { className: 'dshx_startCard', 'aria-labelledby': 'dshx-hero-title' },
+        h('section', { className: 'dshx_startCard dshx_startWide', 'aria-labelledby': 'dshx-hero-title' },
           h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' } },
             h('span', { className: 'dshx_heroMark', 'aria-hidden': true }, h(Icon, { name: 'spark', size: 28 })),
             h('div', { className: 'dshx_eyebrow', style: { marginTop: '16px' } }, t('empty.eyebrow')),
@@ -714,6 +1157,21 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dshx_rule' }, t('empty.feature.bank')),
             h('span', { className: 'dshx_rule' }, t('empty.feature.save')),
             h('span', { className: 'dshx_rule' }, t('empty.feature.wake'))),
+          h('div', { className: 'dshx_tabs', role: 'tablist', 'aria-label': t('start.tabsAria') },
+            h('button', {
+              type: 'button', role: 'tab', className: 'dshx_tab',
+              'aria-selected': startMode === 'upload' ? 'true' : 'false',
+              'data-active': startMode === 'upload' ? 'true' : 'false',
+              'data-testid': 'exam-mode-upload',
+              onClick: () => onMode('upload'),
+            }, t('start.tab.upload')),
+            h('button', {
+              type: 'button', role: 'tab', className: 'dshx_tab',
+              'aria-selected': startMode === 'direct' ? 'true' : 'false',
+              'data-active': startMode === 'direct' ? 'true' : 'false',
+              'data-testid': 'exam-mode-direct',
+              onClick: () => onMode('direct'),
+            }, t('start.tab.direct'))),
           asking
             ? h('div', { className: 'dshx_waiting', role: 'status', 'data-testid': 'exam-waiting' },
               h('span', { className: 'dshx_spinner', 'aria-hidden': true }),
@@ -726,30 +1184,7 @@ window.__ModuleLoader__.load({
               canRemind && waited >= 15
                 ? h('button', { type: 'button', className: 'dshx_btn', onClick: onRemind }, h(Icon, { name: 'refresh', size: 14 }), t('empty.remind'))
                 : null)
-            : h(React.Fragment, null,
-              h('div', { className: 'dshx_form' },
-                h('label', { className: 'dshx_label', htmlFor: 'dshx-prompt' }, t('empty.promptLabel')),
-                h('textarea', {
-                  id: 'dshx-prompt',
-                  className: 'dshx_ta',
-                  value: prompt,
-                  onChange: (event) => onPrompt(event.target.value),
-                  placeholder: t('empty.promptHint'),
-                  spellCheck: false,
-                }),
-                h('div', { className: 'dshx_hint' }, t('empty.promptHint'))),
-              askError !== null && askError !== ''
-                ? h('div', { className: 'dshx_error', role: 'alert', 'data-testid': 'exam-ask-error' }, t('empty.askError') + askError)
-                : null,
-              h('div', { className: 'dshx_startActions' },
-                h('button', {
-                  type: 'button',
-                  className: 'dshx_btn',
-                  'data-kind': 'primary',
-                  'data-testid': 'exam-start',
-                  disabled: asking,
-                  onClick: onStart,
-                }, h(Icon, { name: 'spark', size: 16 }), asking ? t('empty.starting') : t('empty.start')))))
+            : form)
       )
     }
 
@@ -1032,6 +1467,66 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'dshx_btn', disabled: submitting, onClick: onCancel, 'data-testid': 'exam-submit-cancel' }, t('confirm.cancel')))))
     }
 
+    /** Browser-local customization for return-button labels and the reusable master prompt. */
+    function SettingsDialog({ t, initial, onSave, onClose }) {
+      const [draft, setDraft] = React.useState(() => ({
+        returnLabel: initial.returnLabel || '',
+        backToExamLabel: initial.backToExamLabel || '',
+        masterPrompt: initial.masterPrompt || t('empty.masterDefault'),
+      }))
+      React.useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [onClose])
+      const update = (key) => (event) => setDraft((previous) => ({ ...previous, [key]: event.target.value }))
+      const save = () => {
+        const master = draft.masterPrompt.trim()
+        onSave({
+          returnLabel: draft.returnLabel.trim(),
+          backToExamLabel: draft.backToExamLabel.trim(),
+          masterPrompt: master === '' || master === t('empty.masterDefault').trim() ? '' : master,
+        })
+      }
+      return h('div', {
+        className: 'dshx_modalBackdrop',
+        'data-testid': 'exam-settings-backdrop',
+        onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() },
+      },
+      h('div', { className: 'dshx_modal dshx_settingsCard', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dshx-settings-title', 'data-testid': 'exam-settings' },
+        h('h2', { id: 'dshx-settings-title', className: 'dshx_modalTitle' }, t('settings.title')),
+        h('p', { className: 'dshx_modalBody' }, t('settings.desc')),
+        h('div', { className: 'dshx_field' },
+          h('label', { className: 'dshx_label', htmlFor: 'dshx-setting-return' }, t('settings.returnLabel')),
+          h('input', {
+            id: 'dshx-setting-return', className: 'dshx_input', type: 'text', maxLength: 24,
+            value: draft.returnLabel, onChange: update('returnLabel'),
+            placeholder: t('settings.returnPlaceholder'), 'data-testid': 'exam-setting-return-label',
+          }),
+          h('div', { className: 'dshx_hint' }, t('settings.inheritHint'))),
+        h('div', { className: 'dshx_field' },
+          h('label', { className: 'dshx_label', htmlFor: 'dshx-setting-back' }, t('settings.backLabel')),
+          h('input', {
+            id: 'dshx-setting-back', className: 'dshx_input', type: 'text', maxLength: 24,
+            value: draft.backToExamLabel, onChange: update('backToExamLabel'),
+            placeholder: t('settings.backPlaceholder'), 'data-testid': 'exam-setting-back-label',
+          }),
+          h('div', { className: 'dshx_hint' }, t('settings.inheritHint'))),
+        h('div', { className: 'dshx_field' },
+          h('label', { className: 'dshx_label', htmlFor: 'dshx-setting-master' }, t('settings.masterLabel')),
+          h('textarea', {
+            id: 'dshx-setting-master', className: 'dshx_ta', maxLength: 10000,
+            value: draft.masterPrompt, onChange: update('masterPrompt'),
+            placeholder: t('empty.masterDefault'), spellCheck: false, 'data-testid': 'exam-setting-master',
+          }),
+          h('div', { className: 'dshx_hint' }, t('settings.masterHint'))),
+        h('div', { className: 'dshx_modalFoot' },
+          h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'quiet', onClick: () => setDraft({ returnLabel: '', backToExamLabel: '', masterPrompt: t('empty.masterDefault') }) }, h(Icon, { name: 'refresh', size: 14 }), t('settings.reset')),
+          h('span', { className: 'dshx_footSpacer' }),
+          h('button', { type: 'button', className: 'dshx_btn', onClick: onClose }, t('settings.cancel')),
+          h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'primary', onClick: save, 'data-testid': 'exam-settings-save' }, t('settings.save')))))
+    }
+
     /** Full-page exam experience for Vite-less dynamic loading. */
     function ExamPage(props) {
       const t = translatorOf(props)
@@ -1041,9 +1536,17 @@ window.__ModuleLoader__.load({
         : false
       const { exam, loaded, error, refresh, commitExam } = useExamState(sessionId)
       const active = exam?.active ?? null
-      const [prompt, setPrompt] = React.useState(() => t('empty.promptLabel') === 'Instructions for AI'
-        ? 'Read the exam rules and question bank I provide, then use exam_generate to compose a mock exam that follows those rules. Question types, counts, points and weight all come from my rules; pass them in blueprint. Use real questions from the bank, keep answers accurate, and tell me when the paper is ready.'
-        : '请读取我提供的考试规则和题库，按当次规则使用 exam_generate 工具生成一套模考。题型、各题型题量、题目顺序、分值与折算权重都以我的规则为准，并在调用时传入 blueprint。题目必须来自题库、答案准确；生成后请告诉我开始作答。')
+      const prefs = useUiPrefs()
+      const [startMode, setStartMode] = React.useState('upload')
+      const [masterPrompt, setMasterPrompt] = React.useState(() => readPrefs().masterPrompt || t('empty.masterDefault'))
+      const [masterSaved, setMasterSaved] = React.useState(false)
+      const [reminder, setReminder] = React.useState('')
+      const [customPrompt, setCustomPrompt] = React.useState(() => t('empty.masterDefault'))
+      const [questionFiles, setQuestionFiles] = React.useState([])
+      const [uploadError, setUploadError] = React.useState('')
+      const [maxUploadBytes, setMaxUploadBytes] = React.useState(DEFAULT_UPLOAD_MAX)
+      const [settingsOpen, setSettingsOpen] = React.useState(false)
+      const uploadCounterRef = React.useRef(0)
       const [asking, setAsking] = React.useState(false)
       const [askSentAt, setAskSentAt] = React.useState(0)
       const [askError, setAskError] = React.useState('')
@@ -1063,6 +1566,8 @@ window.__ModuleLoader__.load({
       const effectiveAnswers = active !== null && draft.roundId === active.id ? draft.answers : (active?.answers ?? {})
       const answersRef = React.useRef(effectiveAnswers)
       answersRef.current = effectiveAnswers
+      const readyQuestionFiles = questionFiles.filter((file) => file.status === 'ready')
+      const uploadPreview = composeUploadPrompt(t, { master: masterPrompt, reminder, files: readyQuestionFiles })
 
       // New round published by AI: reset navigation, draft and transient notices.
       React.useEffect(() => {
@@ -1096,6 +1601,99 @@ window.__ModuleLoader__.load({
           props.markRendered(active === null ? 'empty' : active.status === 'ready' ? 'exam' : 'result')
         }
       }, [active?.id, active?.status])
+
+      /** Load files already stored for this Session so a page refresh keeps the upload list. */
+      const refreshUploads = React.useCallback(async () => {
+        if (sessionId === '') return
+        try {
+          const response = await fetch('/dsh-exam/uploads?sessionId=' + encodeURIComponent(sessionId), {
+            credentials: 'same-origin', cache: 'no-store',
+          })
+          if (!response.ok) return
+          const data = await response.json()
+          if (data?.ok !== true || !Array.isArray(data.files)) return
+          if (Number.isFinite(data.maxBytes) && data.maxBytes > 0) setMaxUploadBytes(data.maxBytes)
+          setQuestionFiles((current) => {
+            const pending = current.filter((file) => file.status === 'uploading')
+            const serverFiles = data.files.map((file) => ({ ...file, id: file.storedName, status: 'ready' }))
+            return serverFiles.concat(pending.filter((item) => !serverFiles.some((file) => file.name === item.name && file.size === item.size)))
+          })
+        } catch {
+          // Listing existing uploads is best-effort; explicit upload errors are surfaced below.
+        }
+      }, [sessionId])
+
+      React.useEffect(() => { void refreshUploads() }, [refreshUploads])
+
+      /** Upload each selected question-bank file to the authenticated Host directory. */
+      const uploadQuestionFiles = React.useCallback(async (selected) => {
+        const list = Array.from(selected ?? [])
+        if (list.length === 0 || sessionId === '') return
+        setUploadError('')
+        const errors = []
+        for (const file of list) {
+          if (file === null || typeof file !== 'object' || typeof file.name !== 'string' || typeof file.size !== 'number') continue
+          const limitMiB = Math.round(maxUploadBytes / 1024 / 1024)
+          if (file.size > maxUploadBytes) {
+            errors.push(file.name + '：' + t('start.uploadTooLarge') + limitMiB + ' MiB')
+            continue
+          }
+          const id = 'upload-' + String(Date.now()) + '-' + String(++uploadCounterRef.current)
+          setQuestionFiles((current) => [...current, { id, name: file.name, size: file.size, status: 'uploading', path: '' }])
+          try {
+            const query = '?sessionId=' + encodeURIComponent(sessionId) + '&name=' + encodeURIComponent(file.name)
+            const response = await fetch('/dsh-exam/uploads' + query, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': file.type || 'application/octet-stream' },
+              body: file,
+            })
+            let data = null
+            try { data = await response.json() } catch { /* handled below */ }
+            if (!response.ok || data === null || data.ok !== true) throw new Error(data?.error || ('HTTP ' + response.status))
+            setQuestionFiles((current) => current.map((item) => item.id === id ? { ...data.file, id, status: 'ready' } : item))
+          } catch (cause) {
+            setQuestionFiles((current) => current.filter((item) => item.id !== id))
+            errors.push(file.name + '：' + (cause instanceof Error ? cause.message : String(cause)))
+          }
+        }
+        if (errors.length > 0) setUploadError(errors.join('；'))
+      }, [sessionId, maxUploadBytes, t])
+
+      /** Remove one file from the selected list and from its Session upload directory. */
+      const removeQuestionFile = React.useCallback(async (file) => {
+        setUploadError('')
+        setQuestionFiles((current) => current.filter((item) => item.id !== file.id))
+        try {
+          const query = '?sessionId=' + encodeURIComponent(sessionId) + '&storedName=' + encodeURIComponent(file.storedName || '')
+          const response = await fetch('/dsh-exam/uploads' + query, { method: 'DELETE', credentials: 'same-origin' })
+          let data = null
+          try { data = await response.json() } catch { /* handled below */ }
+          if (!response.ok || data === null || data.ok !== true) throw new Error(data?.error || ('HTTP ' + response.status))
+        } catch (cause) {
+          setQuestionFiles((current) => current.some((item) => item.id === file.id) ? current : [...current, file])
+          setUploadError(file.name + '：' + (cause instanceof Error ? cause.message : String(cause)))
+        }
+      }, [sessionId])
+
+      const saveMasterPrompt = React.useCallback(() => {
+        const value = masterPrompt.trim() || t('empty.masterDefault')
+        setMasterPrompt(value)
+        updatePrefs({ masterPrompt: value })
+        setMasterSaved(true)
+      }, [masterPrompt, t])
+
+      /** Persist browser-local button labels and the reusable master prompt. */
+      const saveSettings = React.useCallback((next) => {
+        updatePrefs({
+          returnLabel: next.returnLabel || '',
+          backToExamLabel: next.backToExamLabel || '',
+          masterPrompt: next.masterPrompt || '',
+        })
+        setMasterPrompt(next.masterPrompt || t('empty.masterDefault'))
+        setMasterSaved(next.masterPrompt !== '')
+        setSettingsOpen(false)
+      }, [t])
 
       const runSave = React.useCallback(async () => {
         const state = saveRef.current
@@ -1215,15 +1813,31 @@ window.__ModuleLoader__.load({
         setCurrentNumber((number) => Math.max(1, Math.min(last, number + delta)))
       }, [active?.id, active?.questions.length])
 
-      const startExam = React.useCallback(async () => {
+      const startExam = React.useCallback(async (mode = 'upload') => {
         if (asking) return
+        let finalPrompt
+        if (mode === 'direct') {
+          finalPrompt = customPrompt.trim()
+        } else {
+          finalPrompt = composeUploadPrompt(t, { master: masterPrompt, reminder, files: readyQuestionFiles })
+          if (readyQuestionFiles.length === 0) finalPrompt = ''
+        }
+        if (finalPrompt === '') {
+          if (mode === 'upload' && readyQuestionFiles.length === 0) setAskError('__local__' + t('start.filesRequired'))
+          return
+        }
+        if (mode === 'upload') {
+          const reusable = masterPrompt.trim() || t('empty.masterDefault')
+          updatePrefs({ masterPrompt: reusable })
+          setMasterSaved(true)
+        }
         setAskError('')
         setAsking(true)
         setAskSentAt(Date.now())
         try {
           const response = await fetch('/dsh-exam/ask', {
             method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, mode: 'start', prompt }),
+            body: JSON.stringify({ sessionId, mode: 'start', prompt: finalPrompt }),
           })
           let data = null
           try { data = await response.json() } catch { /* handled below */ }
@@ -1232,7 +1846,7 @@ window.__ModuleLoader__.load({
           setAsking(false)
           setAskError(cause instanceof Error ? cause.message : String(cause))
         }
-      }, [asking, prompt, sessionId])
+      }, [asking, customPrompt, masterPrompt, reminder, readyQuestionFiles, sessionId, t])
 
       const submit = React.useCallback(async (intent) => {
         if (active === null || active.status !== 'ready' || submitting) return
@@ -1292,8 +1906,25 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'accent', onClick: () => { void refresh() } }, t('common.retry'))))
       } else if (active === null) {
         body = h(StartView, {
-          t, prompt, onPrompt: setPrompt, onStart: startExam,
-          asking: asking || sessionRunning, canRemind: asking, askError, askSentAt, onRemind: startExam,
+          t,
+          startMode,
+          onMode: (mode) => { setStartMode(mode); setAskError('') },
+          masterPrompt,
+          onMasterPrompt: (value) => { setMasterPrompt(value); setMasterSaved(false) },
+          reminder,
+          onReminder: setReminder,
+          customPrompt,
+          onCustomPrompt: setCustomPrompt,
+          files: questionFiles,
+          onUploadFiles: uploadQuestionFiles,
+          uploadError,
+          onRemoveFile: removeQuestionFile,
+          maxUploadBytes,
+          preview: startMode === 'upload' ? uploadPreview : customPrompt,
+          onStart: (mode) => { void startExam(mode) },
+          asking: asking || sessionRunning, canRemind: asking, askError, askSentAt,
+          onRemind: () => { void startExam(startMode) },
+          onSaveMaster: saveMasterPrompt, masterSaved,
         })
       } else {
         const question = active.questions[Math.max(0, Math.min(active.questions.length - 1, currentNumber - 1))]
@@ -1362,13 +1993,28 @@ window.__ModuleLoader__.load({
           saveState: active?.status === 'ready' ? saveState : 'idle',
           onOpenChat: typeof openChat === 'function' ? openChat : undefined,
           onRetrySave: retrySave,
+          returnLabel: prefs.returnLabel.trim() || t('header.aiChat'),
+          onCustomize: () => setSettingsOpen(true),
         }),
-        body)
+        body,
+        settingsOpen
+          ? h(SettingsDialog, {
+            t,
+            initial: {
+              returnLabel: prefs.returnLabel || '',
+              backToExamLabel: prefs.backToExamLabel || '',
+              masterPrompt: masterPrompt || prefs.masterPrompt || t('empty.masterDefault'),
+            },
+            onClose: () => setSettingsOpen(false),
+            onSave: saveSettings,
+          })
+          : null)
     }
 
     /** Header action shown only while the built-in chat is visible in an exam Session. */
     function ReturnToExamButton(props) {
       const t = translatorOf(props)
+      const prefs = useUiPrefs()
       const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
       let projected
       try {
@@ -1384,7 +2030,7 @@ window.__ModuleLoader__.load({
         'data-testid': 'exam-return',
         title: t('header.returnTitle'),
         onClick: () => props.dshExamShow(sessionId),
-      }, h(Icon, { name: 'exam', size: 15 }), t('header.return'))
+      }, h(Icon, { name: 'exam', size: 15 }), prefs.backToExamLabel.trim() || t('header.return'))
     }
 
     const inject = ['slots', 'locale', 'sessions', 'uiSession']
