@@ -10,12 +10,16 @@ import { Readable } from 'node:stream'
 
 import {
   MODES,
+  MAX_ANSWER_IMAGE_BYTES,
   MAX_PROMPT_CHARS,
+  MAX_TEXT_ANSWER_CHARS,
   ExamError,
   ExamService,
   buildSubmissionNotice,
   buildWakePrompt,
+  detectImageType,
   gradeRound,
+  gradingOf,
   readBinaryBody,
   normalizeJudgment,
   normalizeLetters,
@@ -112,11 +116,16 @@ function makeCtx(agent) {
 }
 
 /** Create an isolated service and cleanup. */
-function setup(t, agent) {
+function setup(t, agent, extraConfig = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-core-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   const ctx = makeCtx(agent)
-  const service = new ExamService(ctx, { dataDir, uploadDir: path.join(dataDir, 'exam-uploads') })
+  const service = new ExamService(ctx, {
+    dataDir,
+    uploadDir: path.join(dataDir, 'exam-uploads'),
+    answerImagesDir: path.join(dataDir, 'exam-answer-images'),
+    ...extraConfig,
+  })
   return { service, ctx, dataDir }
 }
 
@@ -136,9 +145,13 @@ class FakeResponse {
     this.statusCode = 0
     this.headers = {}
     this.body = ''
+    this.bytes = Buffer.alloc(0)
   }
   setHeader(name, value) { this.headers[name.toLowerCase()] = value }
-  end(chunk) { this.body += chunk === undefined ? '' : String(chunk) }
+  end(chunk) {
+    if (Buffer.isBuffer(chunk)) this.bytes = Buffer.concat([this.bytes, chunk])
+    else this.body += chunk === undefined ? '' : String(chunk)
+  }
   get json() { return JSON.parse(this.body) }
 }
 
@@ -245,9 +258,9 @@ test('global all-or-nothing scoring, type breakdown, blanks, and 50% weighting a
   assert.equal(result.weightedMax, 50)
   assert.equal(result.weightPercent, 50)
   assert.equal(result.accuracyPercent, 79)
-  assert.deepEqual(result.byType.single, { total: 50, answered: 50, correct: 50, incorrect: 0, blank: 0, earned: 50, max: 50 })
-  assert.deepEqual(result.byType.multiple, { total: 30, answered: 20, correct: 19, incorrect: 1, blank: 10, earned: 19, max: 30 })
-  assert.deepEqual(result.byType.judgment, { total: 20, answered: 15, correct: 10, incorrect: 5, blank: 5, earned: 10, max: 20 })
+  assert.deepEqual(result.byType.single, { total: 50, answered: 50, correct: 50, partial: 0, incorrect: 0, blank: 0, pending: 0, earned: 50, max: 50 })
+  assert.deepEqual(result.byType.multiple, { total: 30, answered: 20, correct: 19, partial: 0, incorrect: 1, blank: 10, pending: 0, earned: 19, max: 30 })
+  assert.deepEqual(result.byType.judgment, { total: 20, answered: 15, correct: 10, partial: 0, incorrect: 5, blank: 5, pending: 0, earned: 10, max: 20 })
   assert.equal(result.items.q70.status, 'incorrect')
   assert.equal(result.items.q70.earned, 0, 'a partial multiple-choice selection earns no points')
   assert.equal(result.items.q100.status, 'blank')
@@ -750,7 +763,7 @@ test('arbitrary types, counts, section points and weight are driven by the bluep
   })
   assert.deepEqual(saved.exam.active.answers, { q1: 'B', q2: 'A', q3: 'hello WORLD', q4: 'photosynthesis', q5: 'N', q6: 'C' })
   assert.throws(() => service.recordAnswers('generic', 'r1', { q3: 123 }), /文本答案必须是不超过/)
-  assert.throws(() => service.recordAnswers('generic', 'r1', { q3: 'x'.repeat(4001) }), /文本答案必须是不超过/)
+  assert.throws(() => service.recordAnswers('generic', 'r1', { q3: 'x'.repeat(MAX_TEXT_ANSWER_CHARS + 1) }), /文本答案必须是不超过/)
   assert.throws(() => service.recordAnswers('generic', 'r1', { q6: 'E' }), /包含无效的选项字母/)
 
   const outcome = await service.submit('generic', 'r1', saved.exam.active.answers, 'review')
@@ -761,10 +774,10 @@ test('arbitrary types, counts, section points and weight are driven by the bluep
   assert.equal(result.correctCount, 4)
   assert.equal(result.incorrectCount, 2)
   assert.equal(result.blankCount, 0)
-  assert.deepEqual(result.byType.vocab, { total: 2, answered: 2, correct: 1, incorrect: 1, blank: 0, earned: 3, max: 6 })
-  assert.deepEqual(result.byType.cloze, { total: 2, answered: 2, correct: 2, incorrect: 0, blank: 0, earned: 4, max: 4 })
-  assert.deepEqual(result.byType.truefalse, { total: 1, answered: 1, correct: 1, incorrect: 0, blank: 0, earned: 1, max: 1 })
-  assert.deepEqual(result.byType.multi, { total: 1, answered: 1, correct: 0, incorrect: 1, blank: 0, earned: 0, max: 4 })
+  assert.deepEqual(result.byType.vocab, { total: 2, answered: 2, correct: 1, partial: 0, incorrect: 1, blank: 0, pending: 0, earned: 3, max: 6 })
+  assert.deepEqual(result.byType.cloze, { total: 2, answered: 2, correct: 2, partial: 0, incorrect: 0, blank: 0, pending: 0, earned: 4, max: 4 })
+  assert.deepEqual(result.byType.truefalse, { total: 1, answered: 1, correct: 1, partial: 0, incorrect: 0, blank: 0, pending: 0, earned: 1, max: 1 })
+  assert.deepEqual(result.byType.multi, { total: 1, answered: 1, correct: 0, partial: 0, incorrect: 1, blank: 0, pending: 0, earned: 0, max: 4 })
   assert.equal(result.items.q3.status, 'correct', 'text grading ignores case and repeated whitespace')
   assert.equal(result.items.q5.status, 'correct')
   assert.equal(result.items.q6.earned, 0, 'partially selected multiple-choice earns zero')
@@ -830,7 +843,7 @@ test('blueprint declaration is validated: counts, missing modes, conflicts, limi
   assert.throws(() => normalizePaper({
     blueprint: [{ type: 'fill', label: '填空题', mode: 'text', count: 1 }],
     questions: [{ type: 'fill', stem: 'Q', answer: '   ' }],
-  }), /填空题\/文本题答案必须是非空字符串/)
+  }), /自动评分填空题答案必须是非空字符串/)
   assert.throws(() => normalizePaper({ questions: [] }), /必须包含 1–500 道题/)
 })
 
@@ -974,4 +987,307 @@ test('upload limits are enforced by the service and oversized declared requests 
   await small.handleUploads(declared, response)
   assert.equal(response.statusCode, 413)
   assert.equal(response.json.code, 'EXAM_UPLOAD_TOO_LARGE')
+})
+
+/** A real 1×1 PNG header/body used for magic-byte and binary route tests. */
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+
+/** One mixed paper with deterministic and AI-graded fill/long-text sections. */
+function aiPaper(overrides = {}) {
+  return {
+    title: 'AI 批改能力测试',
+    weightPercent: 50,
+    blueprint: [
+      { type: 'single', label: '客观选择', mode: 'single', count: 1, points: 2 },
+      { type: 'cloze_ai', label: '材料填空', mode: 'text', grading: 'ai', count: 2, points: 10 },
+      { type: 'exact', label: '固定填空', mode: 'text', count: 1, points: 2 },
+    ],
+    questions: [
+      { type: 'single', stem: '客观题：请选择一个正确答案。', options: ['甲', '乙'], answer: 'A' },
+      { type: 'cloze_ai', stem: '兼爱非攻出自哪一学派？请结合材料说明理由并谈谈现实意义。', points: 10 },
+      {
+        type: 'cloze_ai', stem: '阅读图文材料，分点写出你的结论。', points: 10,
+        referenceAnswer: '参考要点：\n1. 结论正确；\n2. 能结合材料说明依据。',
+        rubric: '结论 4 分；论证 4 分；语言表达与结构 2 分，合理等价表达均可。',
+      },
+      { type: 'exact', stem: '固定答案填空：填出标准英文词组。', answer: 'Hello World' },
+    ],
+    ...overrides,
+  }
+}
+
+test('AI-graded text accepts optional reference answers and rubrics, long formatted answers, images, partial credit and regrading', async (t) => {
+  const agent = new FakeAgent('ai-grade', 'idle')
+  const { service, dataDir } = setup(t, agent)
+  const paper = normalizePaper(aiPaper())
+  assert.deepEqual(paper.blueprint.map((section) => [section.type, section.mode, section.grading ?? 'auto']), [
+    ['single', 'single', 'auto'], ['cloze_ai', 'text', 'ai'], ['exact', 'text', 'auto'],
+  ])
+  assert.equal(paper.questions[0].grading, undefined)
+  assert.equal(gradingOf(paper.questions[1]), 'ai')
+  assert.equal('answer' in paper.questions[1], false, 'AI-graded fill may have no fixed answer')
+  assert.equal(paper.questions[2].referenceAnswer.includes('\n'), true)
+  assert.match(paper.questions[2].rubric, /合理等价表达/)
+  assert.equal(paper.rawMax, 24)
+  assert.equal(paper.weightedMax, 12)
+
+  // Text grading flags are validated instead of silently falling back to auto.
+  assert.throws(() => normalizePaper({
+    blueprint: [{ type: 'vocab', mode: 'single', grading: 'ai', count: 1 }],
+    questions: [{ type: 'vocab', stem: 'Q', options: ['a', 'b'], answer: 'A' }],
+  }), /只有 text（填空\/长文本）模式可以由 AI 批改/)
+  assert.throws(() => normalizePaper({
+    blueprint: [{ type: 'near', mode: 'text', count: 1 }],
+    questions: [{ type: 'near', stem: 'Q', answer: 'x', rubric: '仅 AI 可用' }],
+  }), /只有 grading: "ai" 的 text 题由 AI 批改/)
+  const perQuestionAI = normalizePaper({
+    blueprint: [{ type: 'mixed', mode: 'text', count: 1 }],
+    questions: [{ type: 'mixed', grading: 'ai', stem: '开放问题', allowImages: false, points: 5 }],
+  })
+  assert.equal(perQuestionAI.questions[0].grading, 'ai')
+  assert.equal(perQuestionAI.questions[0].allowImages, false)
+
+  service.generate('ai-grade', aiPaper())
+  const before = service.publicState('ai-grade').active
+  assert.equal(before.questions[1].grading, 'ai')
+  assert.equal(before.questions[1].allowImages, true)
+  assert.equal('answer' in before.questions[1], false)
+  assert.equal('referenceAnswer' in before.questions[1], false)
+  assert.equal('rubric' in before.questions[1], false)
+  assert.equal(JSON.stringify(before).includes('参考要点'), false)
+  assert.equal(service.publicState('ai-grade').limits.textAnswerChars, MAX_TEXT_ANSWER_CHARS)
+
+  const longAnswer = '第一段：' + '兼爱非攻与尚贤节用。'.repeat(600) + '\n\n第二段：结合材料说明其现实意义。'
+  assert.ok(longAnswer.length > 4000, 'AI-graded fill supports a genuinely long response')
+  const saved = service.recordAnswers('ai-grade', 'r1', {
+    q1: 'A', q2: '  ' + longAnswer + '  ', q4: '  hello    WORLD  ',
+  })
+  assert.equal(saved.exam.active.answers.q2, longAnswer, 'line breaks and internal spacing are preserved for AI')
+  assert.equal(saved.exam.active.answers.q4, 'hello WORLD')
+  assert.throws(() => service.recordAnswers('ai-grade', 'r1', { q2: '字'.repeat(MAX_TEXT_ANSWER_CHARS + 1) }), /文本答案必须是不超过/)
+  assert.throws(() => service.recordAnswers('ai-grade', 'r1', { q2: 42 }), /文本答案必须是不超过/)
+
+  const attached = service.addAnswerImage('ai-grade', 'r1', 'q3', '手写答案.PNG', TINY_PNG)
+  assert.equal(attached.image.mime, 'image/png')
+  assert.equal(attached.image.name, '手写答案.PNG')
+  assert.equal('path' in attached.exam.active.answerImages.q3[0], false, 'browser preview does not need the Host path')
+  const storedImage = service.load('ai-grade').rounds[0].answerImages.q3[0]
+  assert.ok(path.isAbsolute(storedImage.path) && storedImage.path.startsWith(path.join(dataDir, 'exam-answer-images') + path.sep))
+  assert.equal(existsSync(storedImage.path), true)
+  assert.throws(() => service.addAnswerImage('ai-grade', 'r1', 'q1', 'not-allowed.png', TINY_PNG), (error) => error.code === 'EXAM_IMAGE_NOT_SUPPORTED')
+  assert.throws(() => service.addAnswerImage('ai-grade', 'r1', 'q2', 'fake.png', Buffer.from('not an image at all')), (error) => error.code === 'EXAM_IMAGE_TYPE')
+  assert.throws(() => service.addAnswerImage('ai-grade', 'r1', 'q2', 'empty.png', Buffer.alloc(0)), (error) => error.code === 'EXAM_IMAGE_EMPTY')
+  assert.equal(detectImageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0])).mime, 'image/jpeg')
+  assert.equal(detectImageType(Buffer.from('GIF89a')).mime, 'image/gif')
+  assert.equal(detectImageType(Buffer.from('not-an-image')), undefined)
+
+  const outcome = await service.submit('ai-grade', 'r1', undefined, 'review')
+  const pending = outcome.exam.active.result
+  assert.equal(outcome.exam.active.answers.q3 ?? '', '', 'q3 is answered by an image only')
+  assert.equal(pending.answeredCount, 4)
+  assert.equal(pending.rawScore, 4, 'only objective answers are provisionally counted')
+  assert.equal(pending.weightedScore, 2)
+  assert.equal(pending.correctCount, 2)
+  assert.equal(pending.partialCount, 0)
+  assert.equal(pending.incorrectCount, 0)
+  assert.equal(pending.blankCount, 0)
+  assert.equal(pending.pendingCount, 2)
+  assert.equal(pending.gradedCount, 2)
+  assert.equal(pending.gradingStatus, 'pending')
+  assert.deepEqual(pending.byType.cloze_ai, { total: 2, answered: 2, correct: 0, partial: 0, incorrect: 0, blank: 0, pending: 2, earned: 0, max: 20 })
+  assert.equal(pending.items.q2.status, 'pending')
+  assert.equal(pending.items.q2.userAnswer, longAnswer)
+  assert.equal(pending.items.q2.earned, 0)
+  assert.equal('correctAnswer' in pending.items.q2, false)
+  assert.equal(pending.items.q2.referenceAnswer, undefined)
+  assert.equal(pending.items.q3.status, 'pending')
+  assert.equal(pending.items.q3.images.length, 1)
+  assert.equal(pending.items.q3.referenceAnswer.includes('参考要点'), true)
+  assert.equal('correctAnswer' in pending.items.q3, false)
+  assert.equal(outcome.exam.active.questions[2].referenceAnswer.includes('参考要点'), true)
+  assert.equal('correctAnswer' in outcome.exam.active.questions[2], false)
+  const notice = buildSubmissionNotice(service.load('ai-grade').rounds[0], pending)
+  const wake = buildWakePrompt(service.load('ai-grade').rounds[0], pending)
+  assert.match(notice, /2 道已作答的 AI 批改/)
+  assert.match(notice, /exam_grade_answers/)
+  assert.match(notice, /images 的本地路径/)
+  assert.match(wake, /请先批改 AI 题目/)
+  assert.match(wake, /exam_query_answers/)
+  assert.match(wake, /exam_grade_answers/)
+
+  const waiting = service.queryAnswers('ai-grade')
+  assert.equal(waiting.score.pendingCount, 2)
+  assert.equal(waiting.score.gradingStatus, 'pending')
+  assert.equal(waiting.items.find((item) => item.number === 2).status, 'pending')
+  assert.equal(waiting.items.find((item) => item.number === 2).userAnswer, longAnswer)
+  const withImage = waiting.items.find((item) => item.number === 3)
+  assert.equal(withImage.grading, 'ai')
+  assert.equal(withImage.referenceAnswer.includes('参考要点'), true)
+  assert.equal(withImage.rubric.includes('合理等价表达'), true)
+  assert.equal(withImage.images.length, 1)
+  assert.equal(withImage.images[0].mime, 'image/png')
+  assert.equal(withImage.images[0].path, service.load('ai-grade').rounds[0].answerImages.q3[0].path)
+  assert.equal(existsSync(withImage.images[0].path), true)
+  assert.equal(service.queryAnswers('ai-grade', { onlyIncorrect: true }).items.length, 0, 'pending is not an incorrect answer')
+  const pendingStatus = service.getStatus('ai-grade')
+  assert.equal(pendingStatus.rounds[0].pendingCount, 2)
+  assert.equal(pendingStatus.rounds[0].gradingStatus, 'pending')
+  assert.match(pendingStatus.guidance, /exam_grade_answers/)
+  assert.match(pendingStatus.guidance, /pending/)
+  assert.throws(() => service.generate('ai-grade', aiPaper()), (error) => error.code === 'EXAM_GRADING_PENDING')
+
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 1, earned: 1 }] }), (error) => error.code === 'EXAM_NOT_AI_GRADED')
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 4, earned: 1 }] }), (error) => error.code === 'EXAM_NOT_AI_GRADED')
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 2, earned: 10.01 }] }), /earned 必须是 0–10/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 2, earned: -1 }] }), /earned 必须是 0–10/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 2, earned: '7' }] }), /earned 必须是 0–10/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 99, earned: 1 }] }), /questionNumber/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [] }), /grades 必须是/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 2, earned: 1 }, { questionNumber: 2, earned: 2 }] }), /重复提交/)
+  assert.throws(() => service.gradeAnswers('ai-grade', { grades: [{ questionNumber: 3, earned: 10, feedback: 'x'.repeat(8001) }] }), /feedback 不能超过/)
+
+  const partial = service.gradeAnswers('ai-grade', { grades: [
+    { questionNumber: 2, earned: 7.5, feedback: '  学派判断正确；对现实意义的论证略简略。\n建议补充具体例证。  ' },
+    { questionNumber: 3, earned: 10, feedback: '结论与材料结合紧密，论证完整。' },
+  ] })
+  assert.equal(partial.gradingStatus, 'complete')
+  assert.equal(partial.pendingCount, 0)
+  assert.deepEqual(partial.pendingQuestionNumbers, [])
+  assert.equal(partial.graded.length, 2)
+  assert.equal(partial.score.rawScore, 21.5)
+  assert.equal(partial.score.weightedScore, 10.75)
+  assert.equal(partial.score.correctCount, 3)
+  assert.equal(partial.score.partialCount, 1)
+  assert.equal(partial.score.incorrectCount, 0)
+  assert.equal(partial.score.pendingCount, 0)
+  assert.equal(partial.graded[0].status, 'partial')
+  assert.equal(partial.graded[0].earned, 7.5)
+  assert.equal(partial.graded[0].feedback, '学派判断正确；对现实意义的论证略简略。\n建议补充具体例证。')
+  const gradedView = service.publicState('ai-grade').active
+  assert.equal(gradedView.result.gradingStatus, 'complete')
+  assert.equal(gradedView.result.rawScore, 21.5)
+  assert.equal(gradedView.result.byType.cloze_ai.partial, 1)
+  assert.equal(gradedView.result.byType.cloze_ai.correct, 1)
+  assert.equal(gradedView.result.byType.cloze_ai.pending, 0)
+  assert.equal(gradedView.result.byType.cloze_ai.earned, 17.5)
+  assert.equal(gradedView.result.items.q2.feedback.includes('建议补充'), true)
+
+  const reviewed = service.queryAnswers('ai-grade')
+  const q2 = reviewed.items.find((item) => item.number === 2)
+  assert.equal(q2.status, 'partial')
+  assert.equal(q2.earned, 7.5)
+  assert.equal(q2.feedback.includes('建议补充'), true)
+  assert.equal(q2.isCorrect, false)
+  assert.equal(reviewed.score.rawScore, 21.5)
+  assert.equal(reviewed.score.gradingStatus, 'complete')
+  const wrong = service.queryAnswers('ai-grade', { onlyIncorrect: true })
+  assert.deepEqual(wrong.items.map((item) => item.number), [2], 'partial credit is included in graded incorrect review')
+  const completeStatus = service.getStatus('ai-grade')
+  assert.equal(completeStatus.rounds[0].pendingCount, 0)
+  assert.equal(completeStatus.rounds[0].gradingStatus, 'complete')
+  assert.match(completeStatus.guidance, /已交卷/)
+
+  // The same AI grader may revise its own score; revision is persisted and totals recompute.
+  const revised = service.gradeAnswers('ai-grade', { roundId: 'r1', grades: [{ questionNumber: 2, earned: 8, feedback: '复核后补足论证分。' }] })
+  assert.equal(revised.score.rawScore, 22)
+  assert.equal(revised.score.weightedScore, 11)
+  const stored = JSON.parse(readFileSync(service.fileFor('ai-grade'), 'utf8'))
+  assert.equal(stored.rounds[0].aiGrades.q2.earned, 8)
+  assert.equal(stored.rounds[0].answerImages.q3.length, 1)
+  assert.equal(service.readAnswerImage('ai-grade', 'r1', 'q3', stored.rounds[0].answerImages.q3[0].id).bytes.equals(TINY_PNG), true)
+
+  const next = service.generate('ai-grade', aiPaper())
+  assert.equal(next.roundId, 'r2')
+  assert.equal(service.publicState('ai-grade').active.answerImages && Object.keys(service.publicState('ai-grade').active.answerImages).length, 0)
+  assert.equal(service.getStatus('ai-grade').rounds[0].rawScore, 22)
+  assert.equal(service.getStatus('ai-grade').rounds[0].gradingStatus, 'complete')
+})
+
+test('answer-image HTTP routes require auth, stream original bytes, enforce limits and lock after submission', async (t) => {
+  const agent = new FakeAgent('image-routes', 'idle')
+  const { service, ctx, dataDir } = setup(t, agent, { maxAnswerImageBytes: 128 })
+  ctx.connection = { requestRejection: (req) => req.headers['x-test-auth'] === 'owner' ? undefined : 401 }
+  const auth = { 'x-test-auth': 'owner' }
+  service.generate('image-routes', aiPaper())
+  const raw = (method, url, bytes, headers = {}) => {
+    const req = Readable.from(bytes === undefined ? [] : [bytes])
+    req.method = method
+    req.url = url
+    req.headers = { ...headers }
+    return req
+  }
+  const uploadUrl = (qid, name = '答案.png') => '/dsh-exam/answer-images?sessionId=image-routes&roundId=r1&questionId=' + qid + '&name=' + encodeURIComponent(name)
+
+  const denied = new FakeResponse()
+  await service.handleAnswerImages(raw('POST', uploadUrl('q2'), TINY_PNG), denied)
+  assert.equal(denied.statusCode, 401)
+  assert.equal(denied.json.code, 'EXAM_UNAUTHORIZED')
+
+  const posted = new FakeResponse()
+  await service.handleAnswerImages(raw('POST', uploadUrl('q2'), TINY_PNG, { ...auth, 'content-length': String(TINY_PNG.length) }), posted)
+  assert.equal(posted.statusCode, 201)
+  assert.equal(posted.json.ok, true)
+  assert.equal(posted.json.exam.active.answerImages.q2.length, 1)
+  const image = service.load('image-routes').rounds[0].answerImages.q2[0]
+  assert.equal(image.path.startsWith(path.join(dataDir, 'exam-answer-images') + path.sep), true)
+
+  const fetched = new FakeResponse()
+  await service.handleAnswerImages(request('GET', '/dsh-exam/answer-images?sessionId=image-routes&roundId=r1&questionId=q2&imageId=' + image.id, undefined, auth), fetched)
+  assert.equal(fetched.statusCode, 200)
+  assert.equal(fetched.headers['content-type'], 'image/png')
+  assert.equal(fetched.headers['x-content-type-options'], 'nosniff')
+  assert.equal(fetched.headers['cache-control'], 'private, no-store')
+  assert.equal(fetched.bytes.equals(TINY_PNG), true)
+
+  const noId = new FakeResponse()
+  await service.handleAnswerImages(request('GET', '/dsh-exam/answer-images?sessionId=image-routes', undefined, auth), noId)
+  assert.equal(noId.statusCode, 400)
+  assert.equal(noId.json.code, 'EXAM_IMAGE_REQUIRED')
+
+  const invalid = new FakeResponse()
+  await service.handleAnswerImages(raw('POST', uploadUrl('q3', '冒充.png'), Buffer.from('plain text is not an image'), auth), invalid)
+  assert.equal(invalid.statusCode, 415)
+  assert.equal(invalid.json.code, 'EXAM_IMAGE_TYPE')
+
+  const tooBig = Buffer.concat([TINY_PNG, Buffer.alloc(200)])
+  const oversized = new FakeResponse()
+  await service.handleAnswerImages(raw('POST', uploadUrl('q3', 'too-big.png'), tooBig, { ...auth, 'content-length': String(tooBig.length) }), oversized)
+  assert.equal(oversized.statusCode, 413)
+  assert.equal(oversized.json.code, 'EXAM_IMAGE_TOO_LARGE')
+  assert.equal(MAX_ANSWER_IMAGE_BYTES, 10 * 1024 * 1024)
+
+  const wrongQuestion = new FakeResponse()
+  await service.handleAnswerImages(raw('POST', uploadUrl('q1', 'objective.png'), TINY_PNG, auth), wrongQuestion)
+  assert.equal(wrongQuestion.statusCode, 400)
+  assert.equal(wrongQuestion.json.code, 'EXAM_IMAGE_NOT_SUPPORTED')
+
+  const wrongMethod = new FakeResponse()
+  await service.handleAnswerImages(raw('PATCH', uploadUrl('q2'), undefined, auth), wrongMethod)
+  assert.equal(wrongMethod.statusCode, 405)
+
+  const removed = new FakeResponse()
+  await service.handleAnswerImages(request('DELETE', '/dsh-exam/answer-images?sessionId=image-routes&roundId=r1&questionId=q2&imageId=' + image.id, undefined, auth), removed)
+  assert.equal(removed.statusCode, 200)
+  assert.equal(removed.json.removed, true)
+  assert.equal(existsSync(image.path), false)
+  assert.equal(service.publicState('image-routes').active.answerImages.q2, undefined)
+
+  const afterRemove = new FakeResponse()
+  await service.handleAnswerImages(request('GET', '/dsh-exam/answer-images?sessionId=image-routes&roundId=r1&questionId=q2&imageId=' + image.id, undefined, auth), afterRemove)
+  assert.equal(afterRemove.statusCode, 404)
+  assert.equal(afterRemove.json.code, 'EXAM_IMAGE_NOT_FOUND')
+
+  // Eight images are allowed per AI-graded question; the ninth is rejected.
+  for (let index = 0; index < 8; index += 1) service.addAnswerImage('image-routes', 'r1', 'q3', `page-${index + 1}.png`, TINY_PNG)
+  assert.equal(service.publicState('image-routes').active.answerImages.q3.length, 8)
+  assert.throws(() => service.addAnswerImage('image-routes', 'r1', 'q3', 'page-9.png', TINY_PNG), (error) => error.code === 'EXAM_IMAGE_LIMIT' && error.status === 409)
+  service.recordAnswers('image-routes', 'r1', { q1: 'A', q2: '图片题参考答案文字' })
+  await service.submit('image-routes', 'r1', undefined, 'review')
+  assert.throws(() => service.addAnswerImage('image-routes', 'r1', 'q2', 'late.png', TINY_PNG), (error) => error.code === 'EXAM_ALREADY_SUBMITTED')
+  assert.throws(() => service.removeAnswerImage('image-routes', 'r1', 'q3', service.load('image-routes').rounds[0].answerImages.q3[0].id), (error) => error.code === 'EXAM_ALREADY_SUBMITTED')
+  const afterSubmit = new FakeResponse()
+  const kept = service.load('image-routes').rounds[0].answerImages.q3[0]
+  await service.handleAnswerImages(request('GET', '/dsh-exam/answer-images?sessionId=image-routes&roundId=r1&questionId=q3&imageId=' + kept.id, undefined, auth), afterSubmit)
+  assert.equal(afterSubmit.statusCode, 200)
+  assert.equal(afterSubmit.bytes.equals(TINY_PNG), true, 'submitted answer images stay available for AI review')
 })

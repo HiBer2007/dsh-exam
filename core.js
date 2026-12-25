@@ -65,7 +65,25 @@ export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 export const MAX_UPLOAD_FILES = 50
 
 /** Maximum text answer length. */
-export const MAX_TEXT_ANSWER_CHARS = 4000
+export const MAX_TEXT_ANSWER_CHARS = 100000
+
+/** Grading strategies: deterministic auto grading, or AI grading for a text question. */
+export const GRADING_MODES = Object.freeze(['auto', 'ai'])
+
+/** Maximum size of one image supplied as an answer. */
+export const MAX_ANSWER_IMAGE_BYTES = 10 * 1024 * 1024
+
+/** Maximum images attached to one AI-graded question. */
+export const MAX_ANSWER_IMAGES_PER_QUESTION = 8
+
+/** Maximum image bytes configured by a Host. */
+export const MAX_ANSWER_IMAGE_BYTES_CAP = 50 * 1024 * 1024
+
+/** Maximum characters of AI feedback stored for one question. */
+export const MAX_FEEDBACK_CHARS = 8000
+
+/** Maximum characters of a grading rubric attached to one AI-graded question. */
+export const MAX_RUBRIC_CHARS = 16000
 
 /** Generic initial prompt: this plugin never hardcodes the exam's types or counts. */
 export const DEFAULT_START_PROMPT =
@@ -129,6 +147,15 @@ function normalizeMode(value, where = '模式') {
   if (value === undefined || value === null) return undefined
   if (typeof value !== 'string' || !MODES.includes(value.trim())) {
     reject(`${where}的 mode 必须是 ${MODES.join('、')} 之一`)
+  }
+  return value.trim()
+}
+
+/** @param value - candidate grading strategy. @param where - error context. @returns normalized grading, or undefined. */
+function normalizeGrading(value, where = '评分方式') {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'string' || !GRADING_MODES.includes(value.trim())) {
+    reject(`${where}的 grading 必须是 ${GRADING_MODES.join('、')} 之一`)
   }
   return value.trim()
 }
@@ -201,6 +228,16 @@ export function normalizeTextAnswer(raw) {
   return text
 }
 
+/** @param raw - long-form or subjective answer. @returns trimmed text with line breaks preserved, "" for blank, or undefined. */
+export function normalizeLongTextAnswer(raw) {
+  if (raw === null || raw === undefined) return ''
+  if (typeof raw !== 'string') return undefined
+  const text = raw.replace(/\r\n?/gu, '\n').trim()
+  if (text === '') return ''
+  if (text.length > MAX_TEXT_ANSWER_CHARS) return undefined
+  return text
+}
+
 /** @param value - text. @returns comparison-normalized text for exact-match grading. */
 export function comparableText(value) {
   return String(value).normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()
@@ -233,6 +270,10 @@ function normalizeBlueprint(raw) {
     if (mode === undefined) {
       reject(`${where}的题型 "${type}" 无法推断作答模式，请提供 mode: ${MODES.join(' | ')}`)
     }
+    const declaredGrading = normalizeGrading(entry.grading, where)
+    if (declaredGrading === 'ai' && mode !== 'text') {
+      reject(`${where}：只有 text（填空/长文本）模式可以由 AI 批改，grading: "ai" 不能用于 ${mode}`)
+    }
     if (!Number.isInteger(entry.count) || entry.count < 1 || entry.count > MAX_QUESTIONS) {
       reject(`${where}的 count 必须是 1–${MAX_QUESTIONS} 的整数`)
     }
@@ -245,6 +286,7 @@ function normalizeBlueprint(raw) {
       if (label.length > 80) reject(`${where}的 label 不能超过 80 个字符`)
     }
     const section = { type, label, mode, count: entry.count }
+    if (declaredGrading === 'ai') section.grading = 'ai'
     if (entry.points !== undefined && entry.points !== null) {
       const points = finiteNumber(entry.points)
       if (points === undefined || points <= 0 || points > 100) reject(`${where}的 points 必须是 0–100 之间的正数`)
@@ -279,13 +321,20 @@ function deriveBlueprint(rawQuestions) {
     if (mode === undefined) {
       reject(`${where}的题型 "${type}" 无法推断作答模式；请在 blueprint 中声明该题型的 mode`)
     }
+    const declaredGrading = normalizeGrading(raw.grading, where)
+    if (declaredGrading === 'ai' && mode !== 'text') {
+      reject(`${where}：只有 text（填空/长文本）模式可以由 AI 批改，grading: "ai" 不能用于 ${mode}`)
+    }
     let section = byType.get(type)
     if (section === undefined) {
       section = { type, label: defaultLabelFor(type, mode), mode, count: 0 }
+      if (declaredGrading === 'ai') section.grading = 'ai'
       byType.set(type, section)
       sections.push(section)
     } else if (section.mode !== mode) {
       reject(`${where}的 mode "${mode}" 与同题型 "${type}" 之前使用的 "${section.mode}" 不一致`)
+    } else if (declaredGrading === 'ai' && section.grading !== 'ai') {
+      reject(`${where}的 grading "ai" 与同题型 "${type}" 之前的自动评分方式不一致`)
     }
     section.count += 1
   }
@@ -309,6 +358,14 @@ function normalizeQuestion(raw, index, section) {
     const declared = normalizeMode(raw.mode, where)
     if (declared !== mode) reject(`${where}的 mode "${declared}" 与蓝图对题型 "${type}" 规定的 "${mode}" 不一致`)
   }
+  const declaredGrading = normalizeGrading(raw.grading, where)
+  if (declaredGrading === 'ai' && mode !== 'text') {
+    reject(`${where}：只有 text（填空/长文本）模式可以由 AI 批改，grading: "ai" 不能用于 ${mode}`)
+  }
+  if (section.grading === 'ai' && declaredGrading === 'auto') {
+    reject(`${where}的 grading "auto" 与蓝图分区 "${type}" 的 "ai" 评分方式冲突`)
+  }
+  const grading = declaredGrading ?? (section.grading === 'ai' ? 'ai' : 'auto')
   const stem = typeof raw.stem === 'string' ? raw.stem.trim() : ''
   if (stem === '') reject(`${where}缺少题干 stem`)
   if (stem.length > 8000) reject(`${where}题干过长`)
@@ -329,14 +386,38 @@ function normalizeQuestion(raw, index, section) {
     reject(`${where}的题型 "${type}" 使用 ${mode} 模式，不提供 options`)
   }
 
-  let answer
+  let answer = ''
+  let referenceAnswer
+  let rubric
   if (mode === 'boolean') {
     answer = normalizeJudgment(raw.answer)
     if (answer === undefined) reject(`${where}的判断题答案必须是 Y 或 N（也接受 true/false、对/错）`)
   } else if (mode === 'text') {
-    const text = normalizeTextAnswer(raw.answer)
-    if (text === undefined || text === '') reject(`${where}的填空题/文本题答案必须是非空字符串（不超过 ${MAX_TEXT_ANSWER_CHARS} 字符）`)
-    answer = text
+    if (grading === 'ai') {
+      const referenceRaw = raw.referenceAnswer !== undefined ? raw.referenceAnswer : raw.answer
+      if (referenceRaw !== undefined && referenceRaw !== null) {
+        if (typeof referenceRaw !== 'string') reject(`${where}的参考答案 answer / referenceAnswer 必须是字符串，也可以省略表示无固定答案`)
+        const reference = normalizeLongTextAnswer(referenceRaw)
+        if (reference === undefined) reject(`${where}的参考答案不能超过 ${MAX_TEXT_ANSWER_CHARS} 字符`)
+        if (reference !== '') referenceAnswer = reference
+      }
+      if (raw.rubric !== undefined && raw.rubric !== null) {
+        if (typeof raw.rubric !== 'string') reject(`${where}的 rubric（评分标准/要点）必须是字符串`)
+        const criteria = raw.rubric.replace(/\r\n?/gu, '\n').trim()
+        if (criteria.length > MAX_RUBRIC_CHARS) reject(`${where}的评分标准不能超过 ${MAX_RUBRIC_CHARS} 字符`)
+        if (criteria !== '') rubric = criteria
+      }
+      if (raw.allowImages !== undefined && typeof raw.allowImages !== 'boolean') {
+        reject(`${where}的 allowImages 必须是布尔值`)
+      }
+    } else {
+      if (raw.rubric !== undefined && raw.rubric !== null) {
+        reject(`${where}提供了 rubric，但只有 grading: "ai" 的 text 题由 AI 批改；自动精确匹配题不需要评分标准`)
+      }
+      const text = normalizeTextAnswer(raw.answer)
+      if (text === undefined || text === '') reject(`${where}的自动评分填空题答案必须是非空字符串（不超过 ${MAX_TEXT_ANSWER_CHARS} 字符）`)
+      answer = text
+    }
   } else {
     const letters = normalizeLetters(raw.answer, options.length)
     if (letters === undefined || letters === '') {
@@ -366,8 +447,15 @@ function normalizeQuestion(raw, index, section) {
     label: section.label,
     stem,
     options,
-    answer,
     points,
+  }
+  if (mode === 'text' && grading === 'ai') {
+    question.grading = 'ai'
+    if (referenceAnswer !== undefined) question.referenceAnswer = referenceAnswer
+    if (rubric !== undefined) question.rubric = rubric
+    if (raw.allowImages === false) question.allowImages = false
+  } else {
+    question.answer = answer
   }
   if (typeof raw.sourceId === 'string' && raw.sourceId.trim() !== '') {
     question.sourceId = raw.sourceId.trim().slice(0, 80)
@@ -472,6 +560,16 @@ function modeOf(question) {
   return question.mode ?? inferMode(question.type) ?? 'single'
 }
 
+/** @param question - stored question. @returns "ai" for AI-graded text, otherwise "auto". */
+export function gradingOf(question) {
+  return modeOf(question) === 'text' && question.grading === 'ai' ? 'ai' : 'auto'
+}
+
+/** @param question - stored question. @returns whether image attachments are accepted for its answer. */
+export function allowsAnswerImages(question) {
+  return gradingOf(question) === 'ai' && question.allowImages !== false
+}
+
 /** @param round - stored round. @returns whether it accepts answers. */
 function assertOpen(round) {
   if (round.status !== 'ready') {
@@ -498,7 +596,7 @@ export function normalizeAnswerValue(question, raw) {
     return answer
   }
   if (mode === 'text') {
-    const answer = normalizeTextAnswer(raw)
+    const answer = gradingOf(question) === 'ai' ? normalizeLongTextAnswer(raw) : normalizeTextAnswer(raw)
     if (answer === undefined) reject(`第 ${question.number} 题的文本答案必须是不超过 ${MAX_TEXT_ANSWER_CHARS} 字符的字符串`)
     return answer
   }
@@ -538,53 +636,108 @@ export function normalizeAnswerMap(round, incoming) {
 export function gradeRound(round) {
   let rawScore = 0
   let correctCount = 0
+  let partialCount = 0
   let incorrectCount = 0
   let blankCount = 0
+  let pendingCount = 0
   const byType = {}
   const items = {}
   const blueprint = blueprintForRound(round)
   for (const section of blueprint) {
-    byType[section.type] = { total: 0, answered: 0, correct: 0, incorrect: 0, blank: 0, earned: 0, max: 0 }
+    byType[section.type] = { total: 0, answered: 0, correct: 0, partial: 0, incorrect: 0, blank: 0, pending: 0, earned: 0, max: 0 }
   }
+  const answerImages = isRecord(round.answerImages) ? round.answerImages : {}
+  const aiGrades = isRecord(round.aiGrades) ? round.aiGrades : {}
   const answeredQuestions = []
   for (const question of round.questions) {
     const type = question.type ?? 'single'
     if (byType[type] === undefined) {
-      byType[type] = { total: 0, answered: 0, correct: 0, incorrect: 0, blank: 0, earned: 0, max: 0 }
+      byType[type] = { total: 0, answered: 0, correct: 0, partial: 0, incorrect: 0, blank: 0, pending: 0, earned: 0, max: 0 }
     }
     const bucket = byType[type]
     const mode = modeOf(question)
+    const grading = gradingOf(question)
     const userAnswer = round.answers[question.id] ?? ''
-    const isAnswered = userAnswer !== ''
-    const isCorrect = isAnswered && (mode === 'text'
-      ? comparableText(userAnswer) === comparableText(question.answer)
-      : userAnswer === question.answer)
-    const status = !isAnswered ? 'blank' : isCorrect ? 'correct' : 'incorrect'
-    items[question.id] = {
-      status,
-      mode,
-      userAnswer,
-      correctAnswer: question.answer,
-      earned: isCorrect ? question.points : 0,
-      points: question.points,
-    }
+    const attachedImages = grading === 'ai' && Array.isArray(answerImages[question.id]) ? answerImages[question.id] : []
+    const isAnswered = userAnswer !== '' || attachedImages.length > 0
     bucket.total += 1
     bucket.max = roundTo(bucket.max + question.points, 2)
     if (isAnswered) {
       bucket.answered += 1
       answeredQuestions.push(question.number)
     }
-    if (isCorrect) {
-      bucket.correct += 1
-      bucket.earned = roundTo(bucket.earned + question.points, 2)
-      rawScore = roundTo(rawScore + question.points, 2)
-      correctCount += 1
-    } else if (isAnswered) {
-      bucket.incorrect += 1
-      incorrectCount += 1
+    if (grading === 'ai') {
+      const item = {
+        status: 'pending',
+        grading: 'ai',
+        mode,
+        userAnswer,
+        answered: isAnswered,
+        images: attachedImages.map(publicImageDescriptor),
+        earned: 0,
+        points: question.points,
+      }
+      if (question.referenceAnswer !== undefined) item.referenceAnswer = question.referenceAnswer
+      if (question.rubric !== undefined) item.rubric = question.rubric
+      if (!isAnswered) {
+        item.status = 'blank'
+        bucket.blank += 1
+        blankCount += 1
+      } else {
+        const stored = isRecord(aiGrades[question.id]) ? aiGrades[question.id] : undefined
+        const candidate = stored === undefined ? undefined : finiteNumber(stored.earned)
+        if (candidate === undefined || candidate < 0 || candidate > question.points) {
+          bucket.pending += 1
+          pendingCount += 1
+        } else {
+          const earned = roundTo(candidate, 2)
+          item.earned = earned
+          if (typeof stored.feedback === 'string' && stored.feedback !== '') item.feedback = stored.feedback
+          if (typeof stored.gradedAt === 'string') item.gradedAt = stored.gradedAt
+          bucket.earned = roundTo(bucket.earned + earned, 2)
+          rawScore = roundTo(rawScore + earned, 2)
+          if (earned === 0) {
+            item.status = 'incorrect'
+            bucket.incorrect += 1
+            incorrectCount += 1
+          } else if (earned >= question.points) {
+            item.status = 'correct'
+            bucket.correct += 1
+            correctCount += 1
+          } else {
+            item.status = 'partial'
+            bucket.partial += 1
+            partialCount += 1
+          }
+        }
+      }
+      items[question.id] = item
     } else {
-      bucket.blank += 1
-      blankCount += 1
+      const isCorrect = isAnswered && (mode === 'text'
+        ? comparableText(userAnswer) === comparableText(question.answer)
+        : userAnswer === question.answer)
+      const status = !isAnswered ? 'blank' : isCorrect ? 'correct' : 'incorrect'
+      items[question.id] = {
+        status,
+        grading: 'auto',
+        mode,
+        userAnswer,
+        correctAnswer: question.answer,
+        earned: isCorrect ? question.points : 0,
+        points: question.points,
+      }
+      if (isCorrect) {
+        bucket.correct += 1
+        bucket.earned = roundTo(bucket.earned + question.points, 2)
+        rawScore = roundTo(rawScore + question.points, 2)
+        correctCount += 1
+      } else if (isAnswered) {
+        bucket.incorrect += 1
+        incorrectCount += 1
+      } else {
+        bucket.blank += 1
+        blankCount += 1
+      }
     }
   }
   const weightPercent = round.weightPercent ?? 50
@@ -596,10 +749,14 @@ export function gradeRound(round) {
     weightedMax: round.weightedMax ?? roundTo(rawMax * weightPercent / 100, 2),
     weightPercent,
     correctCount,
+    partialCount,
     incorrectCount,
     blankCount,
+    pendingCount,
     answeredCount: round.questions.length - blankCount,
+    gradedCount: round.questions.length - pendingCount,
     total: round.questions.length,
+    gradingStatus: pendingCount > 0 ? 'pending' : 'complete',
     accuracyPercent: rawMax > 0 ? roundTo(rawScore / rawMax * 100, 1) : 0,
     byType,
     items,
@@ -618,20 +775,36 @@ export function publicRound(round) {
   const blueprint = blueprintForRound(round)
   const questions = round.questions.map((question) => {
     const mode = modeOf(question)
+    const grading = gradingOf(question)
     const view = {
       id: question.id,
       number: question.number,
       type: question.type,
       mode,
+      grading,
       label: question.label ?? defaultLabelFor(question.type, mode),
       stem: question.stem,
       options: question.options.map((text, index) => ({ key: OPTION_KEYS[index], text })),
       points: question.points,
     }
     if (typeof question.sourceId === 'string') view.sourceId = question.sourceId
-    if (submitted) view.correctAnswer = question.answer
+    if (grading === 'ai') view.allowImages = question.allowImages !== false
+    if (submitted) {
+      if (grading === 'ai') {
+        if (question.referenceAnswer !== undefined) view.referenceAnswer = question.referenceAnswer
+        if (question.rubric !== undefined) view.rubric = question.rubric
+      } else {
+        view.correctAnswer = question.answer
+      }
+    }
     return view
   })
+  const answerImages = {}
+  if (isRecord(round.answerImages)) {
+    for (const [qid, images] of Object.entries(round.answerImages)) {
+      if (Array.isArray(images)) answerImages[qid] = images.map(publicImageDescriptor)
+    }
+  }
   const view = {
     id: round.id,
     number: round.number,
@@ -642,10 +815,11 @@ export function publicRound(round) {
     weightPercent: round.weightPercent,
     rawMax: round.rawMax,
     weightedMax: round.weightedMax,
-    scoring: 'all-or-nothing',
+    scoring: 'objective-all-or-nothing+ai-rubric',
     blueprint,
     questions,
     answers: { ...round.answers },
+    answerImages,
     result: submitted ? round.result : null,
     notified: submitted && round.notified === true,
   }
@@ -666,18 +840,34 @@ function describeBlueprint(blueprint) {
  */
 export function buildSubmissionNotice(round, result) {
   const mode = round.intent === 'new_round' ? '交卷后开启新一轮' : '交卷后讲评本轮'
-  return [
+  const pendingCount = result.pendingCount ?? 0
+  const lines = [
     '[dsh-exam · 交卷结束通知]',
     `本轮模考（第 ${round.number} 轮，roundId=${round.id}，标题：${round.title}）已经结束并交卷。`,
     `状态：已交卷，答卷已锁定，不能再修改答案。用户交卷后的意图：${mode}。`,
     `题型结构：${describeBlueprint(blueprintForRound(round))}。`,
     `作答统计：共 ${result.total} 题，已答 ${result.answeredCount} 题，未答 ${result.blankCount} 题；` +
       `答对 ${result.correctCount} 题，答错 ${result.incorrectCount} 题，未答 ${result.blankCount} 题。`,
-    `分数：原始分 ${result.rawScore}/${result.rawMax}，按 ${result.weightPercent}% 折算后的最终成绩为 ` +
-      `${result.weightedScore}/${result.weightedMax}。`,
-    '请调用 exam_query_answers 工具读取用户答案明细（交卷后才会返回正确答案与逐题判定）。' +
+    pendingCount > 0
+      ? `暂计分数：当前已评分部分原始分 ${result.rawScore}/${result.rawMax}，按 ${result.weightPercent}% 折算为 ` +
+        `${result.weightedScore}/${result.weightedMax}；这不是最终成绩，待 AI 批改完成后由 Host 重新计算。`
+      : `分数：原始分 ${result.rawScore}/${result.rawMax}，按 ${result.weightPercent}% 折算后的最终成绩为 ` +
+        `${result.weightedScore}/${result.weightedMax}。`,
+  ]
+  if (pendingCount > 0) {
+    lines.push(
+      `AI 批改：本题有 ${result.pendingCount} 道已作答的 AI 批改填空题/长文本题等待评分；当前 ${result.rawScore}/${result.rawMax} 只是客观题暂计分。`,
+      '请立即调用 exam_query_answers（不要加 onlyIncorrect）查看 status="pending" 的题：其中有 userAnswer（保留换行的大段文字）、可选 referenceAnswer/rubric，以及 images 的本地路径。' +
+        '如需查看图片，请使用你可用的文件或图像读取工具读取这些路径；若工具无法读取图片，请如实说明。',
+      '按其答题内容、题干要求、参考答案与评分标准逐题给出 earned（0 到该题 points，可部分给分）和具体可读的 feedback（指出得分点、遗漏或错误），并用 exam_grade_answers 提交。' +
+        '全部 pending 题为 0 后才能认为完成评分；不要给 blank 题强行给分，也不要修改程序自动评分的客观题。',
+    )
+  }
+  lines.push(
+    '请调用 exam_query_answers 工具读取用户答案明细（交卷后才会返回正确答案、参考答案、评分标准与逐题判定）。' +
       '已提交轮次会保留在历史中，不能被覆盖；如需开启新一轮，请调用 exam_generate 并按当次规则传入 blueprint。',
-  ].join('\n')
+  )
+  return lines.join('\n')
 }
 
 /**
@@ -687,6 +877,19 @@ export function buildSubmissionNotice(round, result) {
  * @returns text for agent.steer().
  */
 export function buildWakePrompt(round, result) {
+  const pending = result.pendingCount ?? 0
+  if (pending > 0) {
+    const next = round.intent === 'new_round'
+      ? '全部批改完成后，再调用 exam_generate 生成并发布新一轮，并保留本轮最终成绩与批改反馈。'
+      : '全部批改完成后，结合各题得分与 feedback 给用户简明讲评，并指出如何改进长文本或图片作答。'
+    return [
+      `【dsh-exam 已交卷 · 请先批改 AI 题目】第 ${round.number} 轮已提交；有 ${pending} 道已作答的 AI 批改填空题/长文本题尚未评分，当前 ${result.rawScore}/${result.rawMax} 仅为暂计分。`,
+      '请先调用 exam_query_answers 读取全部 pending 题（userAnswer、referenceAnswer、rubric、images 路径），根据题目要求和评分标准逐题评分；有图片时使用可用的图像/文件工具查看。',
+      '然后调用 exam_grade_answers 提交每题的 earned（0–points，可部分给分）和 feedback；不要改动自动评分题，未作答的 blank 题保持 0 分。',
+      next,
+      '不要修改已提交的答卷。若用户随后明确要求开始新一轮，再按当次规则调用 exam_generate 生成新的轮次。',
+    ].join('\n')
+  }
   if (round.intent === 'new_round') {
     return [
       `【dsh-exam 已交卷 · 请开启新一轮】第 ${round.number} 轮已提交（最终成绩 ` +
@@ -700,7 +903,8 @@ export function buildWakePrompt(round, result) {
   return [
     `【dsh-exam 已交卷 · 请继续讲评】第 ${round.number} 轮已提交（最终成绩 ` +
       `${result.weightedScore}/${result.weightedMax}），结束上下文已经注入。`,
-    '请继续当前工作：调用 exam_query_answers 查询本轮用户答案，根据得分、错题和未答题进行简明讲评并给出复习建议。',
+      '请继续当前工作：调用 exam_query_answers 查询本轮用户答案，根据得分、错题和未答题进行简明讲评并给出复习建议。',
+    '若本轮有由 AI 批改的题目，请使用题目参考答案、评分标准与你的专业判断给分，并在 feedback 中说明依据。',
     '不要修改已提交的答卷。若用户随后明确要求开始新一轮，再按当次规则调用 exam_generate 生成新的轮次。',
   ].join('\n')
 }
@@ -750,8 +954,51 @@ export function sanitizeUploadName(raw) {
   return name
 }
 
+/** @param image - stored answer-image metadata. @returns browser-safe subset without Host paths. */
+function publicImageDescriptor(image) {
+  return {
+    id: image.id,
+    name: image.name,
+    mime: image.mime,
+    size: image.size,
+    uploadedAt: image.uploadedAt,
+  }
+}
+
 /**
- * Service behind the Host routes and the three model-facing tools.
+ * Detect supported answer-image formats from magic bytes, never from the
+ * client-supplied MIME type or extension.
+ * @param buffer - uploaded bytes.
+ * @returns `{mime, ext}` or undefined when the bytes are not a supported image.
+ */
+export function detectImageType(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return undefined
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return { mime: 'image/png', ext: 'png' }
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' }
+  const head6 = buffer.subarray(0, 6).toString('ascii')
+  if (head6 === 'GIF87a' || head6 === 'GIF89a') return { mime: 'image/gif', ext: 'gif' }
+  if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return { mime: 'image/webp', ext: 'webp' }
+  }
+  if (buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d) return { mime: 'image/bmp', ext: 'bmp' }
+  if (buffer.length >= 4) {
+    if (buffer.subarray(0, 4).equals(Buffer.from([0x49, 0x49, 0x2a, 0x00])) || buffer.subarray(0, 4).equals(Buffer.from([0x4d, 0x4d, 0x00, 0x2a]))) {
+      return { mime: 'image/tiff', ext: 'tiff' }
+    }
+  }
+  if (buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buffer.subarray(8, 12).toString('ascii')
+    if (['avif', 'avis'].includes(brand)) return { mime: 'image/avif', ext: 'avif' }
+    if (['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis'].includes(brand)) return { mime: 'image/heic', ext: 'heic' }
+    if (['mif1', 'msf1'].includes(brand)) return { mime: 'image/heif', ext: 'heif' }
+  }
+  return undefined
+}
+
+/**
+ * Service behind the Host routes and the four model-facing tools.
  */
 export class ExamService {
   /**
@@ -771,6 +1018,12 @@ export class ExamService {
     this.maxUploadBytes = finiteNumber(this.config.maxUploadBytes) !== undefined && this.config.maxUploadBytes > 0
       ? Math.min(this.config.maxUploadBytes, 512 * 1024 * 1024)
       : MAX_UPLOAD_BYTES
+    this.answerImagesRoot = typeof this.config.answerImagesDir === 'string' && this.config.answerImagesDir.trim() !== ''
+      ? path.resolve(this.config.answerImagesDir)
+      : path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'exam-answer-images')
+    this.maxAnswerImageBytes = finiteNumber(this.config.maxAnswerImageBytes) !== undefined && this.config.maxAnswerImageBytes > 0
+      ? Math.min(this.config.maxAnswerImageBytes, MAX_ANSWER_IMAGE_BYTES_CAP)
+      : MAX_ANSWER_IMAGE_BYTES
     /** @type {Map<string, any>} */
     this.states = new Map()
   }
@@ -875,6 +1128,123 @@ export class ExamService {
     return true
   }
 
+  /** @returns the private directory holding answer images for one Session's question. */
+  answerImagesDirFor(sessionId, roundId, questionId) {
+    const digest = createHash('sha256').update(sessionId).digest('hex').slice(0, 40)
+    return path.join(this.answerImagesRoot, digest, roundId, questionId)
+  }
+
+  /**
+   * Attach one image to an AI-graded text answer while the round is open.
+   * Supported formats are recognized by magic bytes; paths are server-generated.
+   * @param sessionId - owning Session id.
+   * @param roundId - active round id.
+   * @param questionId - AI-graded question id.
+   * @param rawName - original display filename.
+   * @param buffer - raw image bytes.
+   * @returns updated public exam and the new public image descriptor.
+   */
+  addAnswerImage(sessionId, roundId, questionId, rawName, buffer) {
+    this.requireSessionId(sessionId)
+    const state = this.load(sessionId)
+    const active = this.activeRound(state)
+    if (active === undefined) throw new ExamError('尚未生成试卷，无法上传答案图片', 404, 'EXAM_NO_ROUND')
+    if (roundId !== active.id) throw new ExamError(`试卷已更新，当前轮次为 ${active.id}，请刷新页面`, 409, 'EXAM_ROUND_CHANGED')
+    assertOpen(active)
+    const question = active.questions.find((entry) => entry.id === questionId)
+    if (question === undefined) throw new ExamError('找不到要附加图片的题目', 404, 'EXAM_QUESTION_NOT_FOUND')
+    if (gradingOf(question) !== 'ai') {
+      throw new ExamError('只有由 AI 批改的填空题/长文本题可以上传图片作答', 400, 'EXAM_IMAGE_NOT_SUPPORTED')
+    }
+    if (!allowsAnswerImages(question)) throw new ExamError('这道题不允许使用图片作答', 400, 'EXAM_IMAGE_NOT_ALLOWED')
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new ExamError('答案图片为空', 400, 'EXAM_IMAGE_EMPTY')
+    if (buffer.length > this.maxAnswerImageBytes) {
+      throw new ExamError(`单张答案图片不能超过 ${Math.round(this.maxAnswerImageBytes / 1024 / 1024)} MiB`, 413, 'EXAM_IMAGE_TOO_LARGE')
+    }
+    const detected = detectImageType(buffer)
+    if (detected === undefined) {
+      throw new ExamError('不支持的文件内容；答案图片需为 PNG、JPEG、WEBP、GIF、BMP、TIFF、HEIC/HEIF 或 AVIF 图片', 415, 'EXAM_IMAGE_TYPE')
+    }
+    if (!isRecord(active.answerImages)) active.answerImages = {}
+    const existing = Array.isArray(active.answerImages[questionId]) ? active.answerImages[questionId] : []
+    if (existing.length >= MAX_ANSWER_IMAGES_PER_QUESTION) {
+      throw new ExamError(`每道题最多上传 ${MAX_ANSWER_IMAGES_PER_QUESTION} 张答案图片`, 409, 'EXAM_IMAGE_LIMIT')
+    }
+    const imageId = randomUUID()
+    const storedName = `${imageId}.${detected.ext}`
+    const dir = this.answerImagesDirFor(sessionId, active.id, question.id)
+    fs.mkdirSync(dir, { recursive: true })
+    const target = path.join(dir, storedName)
+    const temporary = `${target}.${process.pid}.${randomUUID()}.upload`
+    try {
+      fs.writeFileSync(temporary, buffer)
+      fs.renameSync(temporary, target)
+    } catch (error) {
+      try { fs.rmSync(temporary, { force: true }) } catch { /* best-effort cleanup */ }
+      throw new ExamError(`保存答案图片失败：${errorText(error)}`, 500, 'EXAM_IMAGE_WRITE')
+    }
+    const image = {
+      id: imageId,
+      name: sanitizeUploadName(rawName) === 'upload.bin' ? `answer.${detected.ext}` : sanitizeUploadName(rawName),
+      mime: detected.mime,
+      size: buffer.length,
+      storedName,
+      path: target,
+      uploadedAt: new Date().toISOString(),
+    }
+    active.answerImages[questionId] = [...existing, image]
+    this.persist(sessionId, state)
+    return { exam: this.publicState(sessionId), image: publicImageDescriptor(image) }
+  }
+
+  /**
+   * Remove one answer image from an open round and its private directory.
+   * @returns updated public exam.
+   */
+  removeAnswerImage(sessionId, roundId, questionId, imageId) {
+    this.requireSessionId(sessionId)
+    const state = this.load(sessionId)
+    const active = this.activeRound(state)
+    if (active === undefined) throw new ExamError('尚未生成试卷，无法移除答案图片', 404, 'EXAM_NO_ROUND')
+    if (roundId !== active.id) throw new ExamError(`试卷已更新，当前轮次为 ${active.id}，请刷新页面`, 409, 'EXAM_ROUND_CHANGED')
+    assertOpen(active)
+    const list = isRecord(active.answerImages) && Array.isArray(active.answerImages[questionId]) ? active.answerImages[questionId] : []
+    const found = list.find((entry) => entry.id === imageId)
+    if (found === undefined) throw new ExamError('找不到要移除的答案图片', 404, 'EXAM_IMAGE_NOT_FOUND')
+    const dir = path.resolve(this.answerImagesDirFor(sessionId, active.id, questionId))
+    const target = path.resolve(dir, found.storedName)
+    if (path.dirname(target) === dir) {
+      try { fs.rmSync(target, { force: true }) } catch { /* metadata removal still locks out the file */ }
+    }
+    const remaining = list.filter((entry) => entry.id !== imageId)
+    if (remaining.length === 0) delete active.answerImages[questionId]
+    else active.answerImages[questionId] = remaining
+    this.persist(sessionId, state)
+    return { exam: this.publicState(sessionId), removed: true }
+  }
+
+  /**
+   * Read one answer image through the authenticated browser route.
+   * @returns `{image, bytes}`; throws when the round/question/image does not exist.
+   */
+  readAnswerImage(sessionId, roundId, questionId, imageId) {
+    this.requireSessionId(sessionId)
+    const state = this.load(sessionId)
+    const round = state.rounds.find((entry) => entry.id === roundId)
+    if (round === undefined) throw new ExamError('找不到图片所属的轮次', 404, 'EXAM_ROUND_NOT_FOUND')
+    const list = isRecord(round.answerImages) && Array.isArray(round.answerImages[questionId]) ? round.answerImages[questionId] : []
+    const image = list.find((entry) => entry.id === imageId)
+    if (image === undefined) throw new ExamError('找不到这张答案图片', 404, 'EXAM_IMAGE_NOT_FOUND')
+    const dir = path.resolve(this.answerImagesDirFor(sessionId, roundId, questionId))
+    const target = path.resolve(dir, image.storedName)
+    if (path.dirname(target) !== dir) throw new ExamError('答案图片路径无效', 500, 'EXAM_IMAGE_PATH')
+    try {
+      return { image, bytes: fs.readFileSync(target) }
+    } catch (error) {
+      throw new ExamError(`读取答案图片失败：${errorText(error)}`, 404, 'EXAM_IMAGE_MISSING')
+    }
+  }
+
   /** @param sessionId - owning Session id. @returns fresh empty state. */
   emptyState(sessionId) {
     return { version: 1, sessionId, rounds: [] }
@@ -955,6 +1325,11 @@ export class ExamService {
       activeRoundId: active?.id ?? null,
       roundCount: state.rounds.length,
       active: active === undefined ? null : publicRound(active),
+      limits: {
+        answerImageBytes: this.maxAnswerImageBytes,
+        answerImagesPerQuestion: MAX_ANSWER_IMAGES_PER_QUESTION,
+        textAnswerChars: MAX_TEXT_ANSWER_CHARS,
+      },
     }
   }
 
@@ -978,6 +1353,13 @@ export class ExamService {
         'EXAM_ROUND_ACTIVE',
       )
     }
+    if (active !== undefined && active.status === 'submitted' && (active.result?.pendingCount ?? 0) > 0) {
+      throw new ExamError(
+        `第 ${active.number} 轮还有 ${active.result.pendingCount} 道 AI 批改题尚未评分。请先调用 exam_query_answers 查看这些题，再用 exam_grade_answers 完成评分，之后才能开启下一轮。`,
+        409,
+        'EXAM_GRADING_PENDING',
+      )
+    }
     const paper = normalizePaper(input)
     const number = state.rounds.length + 1
     const now = new Date().toISOString()
@@ -993,6 +1375,8 @@ export class ExamService {
       blueprint: paper.blueprint,
       questions: paper.questions,
       answers: {},
+      answerImages: {},
+      aiGrades: {},
       submittedAt: null,
       notified: false,
       intent: null,
@@ -1049,6 +1433,9 @@ export class ExamService {
         row.submittedAt = round.submittedAt
         row.rawScore = round.result.rawScore
         row.weightedScore = round.result.weightedScore
+        row.pendingCount = round.result.pendingCount ?? 0
+        row.partialCount = round.result.partialCount ?? 0
+        row.gradingStatus = round.result.gradingStatus ?? ((round.result.pendingCount ?? 0) > 0 ? 'pending' : 'complete')
         row.intent = round.intent
       }
       return row
@@ -1058,6 +1445,9 @@ export class ExamService {
       guidance = '尚未生成任何试卷。请读取当次规则与题库后调用 exam_generate 生成第 1 轮，并传入符合规则的 blueprint。'
     } else if (active.status === 'ready') {
       guidance = `第 ${active.number} 轮正在等待用户作答，不能重复生成；交卷后会自动通知你。`
+    } else if ((active.result?.pendingCount ?? 0) > 0) {
+      guidance = `第 ${active.number} 轮已交卷，仍有 ${active.result.pendingCount} 道 AI 批改题待评分；请先调用 exam_query_answers 查看 pending 题（文字、参考答案、评分标准与图片路径），再用 exam_grade_answers 提交 earned 和 feedback。` +
+        (active.intent === 'new_round' ? '全部批改完成后再调用 exam_generate 开启新一轮。' : '完成评分后再结合逐题反馈讲评。')
     } else if (active.intent === 'new_round') {
       guidance = `第 ${active.number} 轮已交卷，用户希望开启新一轮；请按当次规则调用 exam_generate，历史轮次会保留。`
     } else {
@@ -1143,6 +1533,98 @@ export class ExamService {
       duplicate: false,
       woken: wake.woken,
       wakeMode: wake.wakeMode,
+    }
+  }
+
+  /**
+   * `exam_grade_answers`: record AI grading for one or more answered
+   * AI-graded text questions in a submitted round, then recompute the score.
+   * Objective questions cannot be regraded through this method.
+   * @param sessionId - calling Agent's Session id.
+   * @param args - `{roundId?, grades:[{questionNumber, earned, feedback?}]}`.
+   * @returns updated grading status, score summary and the graded items.
+   */
+  gradeAnswers(sessionId, args = {}) {
+    this.requireSessionId(sessionId)
+    if (!isRecord(args)) reject('exam_grade_answers 的参数必须是对象')
+    const state = this.load(sessionId)
+    let round
+    if (args.roundId !== undefined && args.roundId !== null && args.roundId !== '') {
+      if (typeof args.roundId !== 'string') reject('roundId 必须是字符串')
+      round = state.rounds.find((entry) => entry.id === args.roundId)
+      if (round === undefined) throw new ExamError(`找不到轮次 ${args.roundId}`, 404, 'EXAM_ROUND_NOT_FOUND')
+    } else {
+      round = this.activeRound(state)
+      if (round === undefined) throw new ExamError('尚未生成任何试卷，无法批改', 404, 'EXAM_NO_ROUND')
+    }
+    if (round.status !== 'submitted') {
+      throw new ExamError('只有用户交卷后，才能调用 exam_grade_answers 为 AI 批改题评分', 409, 'EXAM_NOT_SUBMITTED')
+    }
+    if (!Array.isArray(args.grades) || args.grades.length === 0 || args.grades.length > MAX_QUESTIONS) {
+      reject(`grades 必须是包含 1–${MAX_QUESTIONS} 项的评分数组`)
+    }
+    const grades = isRecord(round.aiGrades) ? { ...round.aiGrades } : {}
+    const seen = new Set()
+    const touched = []
+    const now = new Date().toISOString()
+    for (let index = 0; index < args.grades.length; index += 1) {
+      const raw = args.grades[index]
+      const where = `grades 第 ${index + 1} 项`
+      if (!isRecord(raw)) reject(`${where}必须是对象`)
+      if (!Number.isInteger(raw.questionNumber) || raw.questionNumber < 1 || raw.questionNumber > round.questions.length) {
+        reject(`${where}的 questionNumber 必须是当前轮次的有效题号（1–${round.questions.length}）`)
+      }
+      const question = round.questions.find((entry) => entry.number === raw.questionNumber)
+      if (question === undefined) throw new ExamError(`找不到第 ${raw.questionNumber} 题`, 404, 'EXAM_QUESTION_NOT_FOUND')
+      if (seen.has(question.id)) reject(`${where}重复提交了第 ${question.number} 题的评分`)
+      seen.add(question.id)
+      if (gradingOf(question) !== 'ai') {
+        throw new ExamError(`第 ${question.number} 题由程序自动评分，不能用 exam_grade_answers 改分；只能批改 grading:"ai" 的填空题/长文本题`, 400, 'EXAM_NOT_AI_GRADED')
+      }
+      const earned = finiteNumber(raw.earned)
+      if (earned === undefined || earned < 0 || earned > question.points) {
+        reject(`第 ${question.number} 题的 earned 必须是 0–${question.points} 之间的数字`)
+      }
+      let feedback = ''
+      if (raw.feedback !== undefined && raw.feedback !== null) {
+        if (typeof raw.feedback !== 'string') reject(`第 ${question.number} 题的 feedback 必须是字符串`)
+        feedback = raw.feedback.replace(/\r\n?/gu, '\n').trim()
+        if (feedback.length > MAX_FEEDBACK_CHARS) reject(`第 ${question.number} 题的 feedback 不能超过 ${MAX_FEEDBACK_CHARS} 字符`)
+      }
+      const userAnswer = round.answers[question.id] ?? ''
+      const images = isRecord(round.answerImages) && Array.isArray(round.answerImages[question.id]) ? round.answerImages[question.id] : []
+      if (userAnswer === '' && images.length === 0) {
+        throw new ExamError(`第 ${question.number} 题未作答（无文字且无图片），无需由 AI 给分，请保持 blank`, 400, 'EXAM_GRADE_BLANK')
+      }
+      grades[question.id] = { earned: roundTo(earned, 2), feedback, gradedAt: now }
+      touched.push(question.id)
+    }
+    round.aiGrades = grades
+    round.result = gradeRound(round)
+    this.persist(sessionId, state)
+    const result = round.result
+    return {
+      ok: true,
+      roundId: round.id,
+      roundNumber: round.number,
+      gradingStatus: result.gradingStatus,
+      pendingCount: result.pendingCount,
+      pendingQuestionNumbers: Object.entries(result.items).filter(([, item]) => item.status === 'pending')
+        .map(([qid]) => round.questions.find((question) => question.id === qid).number),
+      graded: touched.map((qid) => ({ questionNumber: round.questions.find((question) => question.id === qid).number, ...result.items[qid] })),
+      score: {
+        rawScore: result.rawScore,
+        rawMax: result.rawMax,
+        weightedScore: result.weightedScore,
+        weightedMax: result.weightedMax,
+        weightPercent: result.weightPercent,
+        accuracyPercent: result.accuracyPercent,
+        correctCount: result.correctCount,
+        partialCount: result.partialCount,
+        incorrectCount: result.incorrectCount,
+        blankCount: result.blankCount,
+        pendingCount: result.pendingCount,
+      },
     }
   }
 
@@ -1303,35 +1785,54 @@ export class ExamService {
     const includePrompt = args.includePrompt !== false
     const items = []
     const blueprint = blueprintForRound(round)
+    const allImages = isRecord(round.answerImages) ? round.answerImages : {}
     for (const question of round.questions) {
       if (numbers !== undefined && !numbers.has(question.number)) continue
       const mode = modeOf(question)
+      const grading = gradingOf(question)
       const userAnswer = round.answers[question.id] ?? ''
-      const isCorrect = submitted ? userAnswer !== '' && (mode === 'text'
-        ? comparableText(userAnswer) === comparableText(question.answer)
-        : userAnswer === question.answer) : null
-      if (args.onlyIncorrect === true && (userAnswer === '' || isCorrect === true)) continue
+      const images = grading === 'ai' && Array.isArray(allImages[question.id]) ? allImages[question.id] : []
+      const isAnswered = userAnswer !== '' || images.length > 0
+      const resultItem = submitted ? round.result?.items?.[question.id] : undefined
+      if (args.onlyIncorrect === true) {
+        if (resultItem === undefined || !['incorrect', 'partial'].includes(resultItem.status)) continue
+      }
       const item = {
         number: question.number,
         id: question.id,
         type: question.type,
         mode,
+        grading,
         typeLabel: question.label ?? defaultLabelFor(question.type, mode),
         points: question.points,
         userAnswer,
-        answered: userAnswer !== '',
-        status: submitted ? (userAnswer === '' ? 'blank' : isCorrect ? 'correct' : 'incorrect') : 'ungraded',
+        answered: isAnswered,
+        status: submitted ? (resultItem?.status ?? (isAnswered ? 'incorrect' : 'blank')) : 'ungraded',
       }
       if (submitted) {
-        item.correctAnswer = question.answer
-        item.isCorrect = isCorrect
-        item.earned = isCorrect ? question.points : 0
+        if (grading === 'ai') {
+          if (question.referenceAnswer !== undefined) item.referenceAnswer = question.referenceAnswer
+          if (question.rubric !== undefined) item.rubric = question.rubric
+          if (resultItem?.feedback !== undefined) item.feedback = resultItem.feedback
+          if (resultItem?.gradedAt !== undefined) item.gradedAt = resultItem.gradedAt
+          item.isCorrect = item.status === 'pending' ? null : item.status === 'correct'
+          item.images = images.map((image) => ({ ...publicImageDescriptor(image), path: image.path }))
+        } else {
+          item.correctAnswer = question.answer
+          item.isCorrect = item.status === 'correct'
+        }
+        item.earned = resultItem?.earned ?? 0
+      } else if (images.length > 0) {
+        item.imageCount = images.length
       }
       if (includePrompt) item.stem = question.stem
       if (typeof question.sourceId === 'string') item.sourceId = question.sourceId
       items.push(item)
     }
-    const answeredCount = round.questions.filter((question) => (round.answers[question.id] ?? '') !== '').length
+    const answeredCount = round.questions.filter((question) => {
+      const attached = isRecord(round.answerImages) && Array.isArray(round.answerImages[question.id]) ? round.answerImages[question.id] : []
+      return (round.answers[question.id] ?? '') !== '' || (gradingOf(question) === 'ai' && attached.length > 0)
+    }).length
     const summary = {
       total: round.questions.length,
       answered: answeredCount,
@@ -1358,21 +1859,29 @@ export class ExamService {
         weightPercent: round.result.weightPercent,
         accuracyPercent: round.result.accuracyPercent,
         correctCount: round.result.correctCount,
+        partialCount: round.result.partialCount ?? 0,
         incorrectCount: round.result.incorrectCount,
         blankCount: round.result.blankCount,
+        pendingCount: round.result.pendingCount ?? 0,
+        gradedCount: round.result.gradedCount ?? (round.questions.length - (round.result.pendingCount ?? 0)),
+        gradingStatus: round.result.gradingStatus ?? ((round.result.pendingCount ?? 0) > 0 ? 'pending' : 'complete'),
         byType: round.result.byType,
       }
       report.notes = [
-        '评分规则：每题按其模式和分值全对得分；多选题少选、多选、错选均不得分，填空题按规范化文本精确匹配（忽略首尾空白、大小写与多余空格）。',
+        '评分规则：自动评分题中，单选/判断/多选按字母全对得分（多选少选、多选、错选不得分），grading="auto" 的填空题按规范化文本精确匹配。',
+        'grading="ai" 的填空题/长文本题由你根据题干、referenceAnswer（可为空）、rubric 与用户文字/图片评分，可给部分分（0 到 points）；未评分前 status="pending"，当前总分仅计已得分。',
         `最终成绩 = 原始分 × ${round.weightPercent}%。`,
       ]
+      if ((round.result.pendingCount ?? 0) > 0) {
+        report.notes.unshift(`仍有 ${round.result.pendingCount} 道已作答的 AI 批改题待评分。请查看 pending 题的 userAnswer、referenceAnswer、rubric、images 路径，并用 exam_grade_answers 提交 earned 与 feedback。`)
+      }
     } else {
       report.notes = [
         '本轮尚未交卷：这里只显示已保存的作答进度，不提供正确答案。',
         '请等待用户在模考页面交卷；交卷后你会被唤醒，并可再次查询完整判定。',
       ]
     }
-    if (args.onlyIncorrect === true) report.notes.push('已按 onlyIncorrect=true 仅返回答错题；未作答题不计入答错。')
+    if (args.onlyIncorrect === true) report.notes.push('已按 onlyIncorrect=true 仅返回已评分为 incorrect 或 partial 的题；未答题、待 AI 批改题与答对题不包含在内。')
     return report
   }
 
@@ -1386,6 +1895,7 @@ export class ExamService {
       { path: '/dsh-exam/submit', handler: (request, response) => this.handleSubmit(request, response) },
       { path: '/dsh-exam/ask', handler: (request, response) => this.handleAsk(request, response) },
       { path: '/dsh-exam/uploads', handler: (request, response) => this.handleUploads(request, response) },
+      { path: '/dsh-exam/answer-images', handler: (request, response) => this.handleAnswerImages(request, response) },
     ]
   }
 
@@ -1507,6 +2017,46 @@ export class ExamService {
       return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
     }
   }
+
+  /**
+   * Authenticated answer-image routes.
+   * GET returns the original bytes when imageId is supplied.
+   * POST uploads raw bytes with roundId, questionId and name query parameters.
+   * DELETE removes an image with roundId, questionId and imageId query parameters.
+   */
+  async handleAnswerImages(request, response) {
+    if (this.rejectUnauthorized(request, response)) return
+    try {
+      const url = new URL(request.url ?? '/dsh-exam/answer-images', 'http://127.0.0.1')
+      const sessionId = url.searchParams.get('sessionId') ?? ''
+      const roundId = url.searchParams.get('roundId') ?? ''
+      const questionId = url.searchParams.get('questionId') ?? ''
+      const imageId = url.searchParams.get('imageId') ?? ''
+      if (request.method === 'GET') {
+        if (imageId === '') return sendJson(response, 400, { ok: false, error: '需要 imageId', code: 'EXAM_IMAGE_REQUIRED' })
+        const { image, bytes } = this.readAnswerImage(sessionId, roundId, questionId, imageId)
+        response.statusCode = 200
+        response.setHeader('content-type', image.mime)
+        response.setHeader('content-length', String(bytes.length))
+        response.setHeader('cache-control', 'private, no-store')
+        response.setHeader('x-content-type-options', 'nosniff')
+        response.end(bytes)
+        return
+      }
+      if (request.method === 'POST') {
+        const buffer = await readBinaryBody(request, this.maxAnswerImageBytes, 'EXAM_IMAGE_TOO_LARGE')
+        const result = this.addAnswerImage(sessionId, roundId, questionId, url.searchParams.get('name') ?? '', buffer)
+        return sendJson(response, 201, { ok: true, ...result })
+      }
+      if (request.method === 'DELETE') {
+        const result = this.removeAnswerImage(sessionId, roundId, questionId, imageId)
+        return sendJson(response, 200, { ok: true, ...result })
+      }
+      return sendJson(response, 405, { ok: false, error: '仅支持 GET、POST 或 DELETE', code: 'EXAM_METHOD' })
+    } catch (error) {
+      return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
+    }
+  }
 }
 
 /**
@@ -1569,7 +2119,7 @@ export function readJsonBody(request) {
  * @param maxBytes - maximum accepted byte count.
  * @returns raw file bytes.
  */
-export function readBinaryBody(request, maxBytes = MAX_UPLOAD_BYTES) {
+export function readBinaryBody(request, maxBytes = MAX_UPLOAD_BYTES, tooLargeCode = 'EXAM_UPLOAD_TOO_LARGE') {
   return new Promise((resolve, rejectPromise) => {
     const chunks = []
     let bytes = 0
@@ -1582,7 +2132,7 @@ export function readBinaryBody(request, maxBytes = MAX_UPLOAD_BYTES) {
     const declared = Number(request.headers?.['content-length'])
     if (Number.isFinite(declared) && declared > maxBytes) {
       request.resume?.()
-      fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, 'EXAM_UPLOAD_TOO_LARGE'))
+      fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, tooLargeCode))
       return
     }
     request.on('data', (chunk) => {
@@ -1592,7 +2142,7 @@ export function readBinaryBody(request, maxBytes = MAX_UPLOAD_BYTES) {
       if (bytes > maxBytes) {
         chunks.length = 0
         request.resume?.()
-        fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, 'EXAM_UPLOAD_TOO_LARGE'))
+        fail(new ExamError(`单个文件不能超过 ${Math.round(maxBytes / 1024 / 1024)} MiB`, 413, tooLargeCode))
         return
       }
       chunks.push(buffer)

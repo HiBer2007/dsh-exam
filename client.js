@@ -21,6 +21,8 @@ window.__ModuleLoader__.load({
     const PRESET = 'exam'
     const POLL_MS = 900
     const CLICK_COALESCE_MS = 350
+    const ANSWER_IMAGE_DEFAULT = 10 * 1024 * 1024
+    const ANSWER_IMAGES_DEFAULT = 8
 
     // ── copy ───────────────────────────────────────────────────────────────
     const zh = {
@@ -55,7 +57,7 @@ window.__ModuleLoader__.load({
       'empty.feature.wake': '交卷后自动唤醒 AI',
       'empty.promptLabel': '给 AI 的出题说明',
       'empty.promptHint': '题型、题量、分值与权重以你提供的规则为准；可补充题库文件路径、章节范围或配比。',
-      'empty.masterDefault': '你是本次模考的命题助手。请读取我提供的题库文件与考试规则，按当次规则使用 exam_generate 工具生成一套模考：题型、各题型题量、题目顺序、分值与折算权重都以规则为准，并在调用时传入 blueprint。题目必须来自题库、答案准确；生成后请告诉我开始作答。',
+      'empty.masterDefault': '你是本次模考的命题助手。请读取我提供的题库文件与考试规则，按当次规则使用 exam_generate 工具生成一套模考：题型、各题型题量、题目顺序、分值与折算权重都以规则为准，并在调用时传入 blueprint。题目必须来自题库、答案准确；没有固定答案、可由 AI 批改的填空题或长文本题使用 mode:"text"、grading:"ai"，并可提供参考要点与评分标准 rubric。生成后请告诉我开始作答。',
       'empty.start': '让 AI 出题',
       'empty.starting': '正在通知 AI…',
       'empty.waitingTitle': 'AI 正在读取题库并组卷',
@@ -76,16 +78,31 @@ window.__ModuleLoader__.load({
       'sheet.unansweredLabel': '未答',
       'sheet.correctLabel': '答对',
       'sheet.wrongLabel': '答错',
+      'sheet.pendingLabel': '待批改',
+      'sheet.partialLabel': '部分得分',
       'exam.singleHint': '单选题：每题只有一个正确答案。',
       'exam.multipleHint': '多选题：选出所有正确答案，全对得分；少选、多选、错选均不得分。',
       'exam.judgmentHint': '判断题：请判断下列说法是否正确。',
-      'exam.textHint': '填空题：请输入答案；自动判分忽略首尾空白、大小写与多余空格，内容需与标准答案一致。',
+      'exam.textHint': '自动评分填空题：可输入多行文字；忽略首尾空白、大小写与多余空格，内容需与标准答案一致。',
+      'exam.aiTextHint': 'AI 批改填空题 / 长文本题：可以输入大段文字，也可以上传一张或多张图片作答。本题没有固定文字答案，交卷后由 AI 按题干、参考要点与评分标准给分，可能获得部分分。',
+      'exam.aiBadge': 'AI 批改',
       'exam.type.single': '单选题',
       'exam.type.multiple': '多选题',
       'exam.type.judgment': '判断题',
       'exam.type.boolean': '判断题',
       'exam.type.text': '填空题',
       'exam.textPlaceholder': '请输入答案',
+      'exam.aiTextPlaceholder': '请在这里输入你的解答，可输入多段大段文字；也可以在下方上传图片作答…',
+      'exam.imageLabel': '图片作答',
+      'exam.addImages': '添加图片',
+      'exam.imagesUploading': '正在上传图片…',
+      'exam.imageHint': '支持 PNG、JPEG、WEBP、GIF、BMP、TIFF、HEIC/HEIF、AVIF；单张不超过 {max}，本题最多 {count} 张。交卷后 AI 会结合文字与图片评分。',
+      'exam.removeImage': '移除图片',
+      'exam.viewImage': '查看原图',
+      'exam.imageUploadError': '图片上传失败：',
+      'exam.imageTooLarge': '单张图片过大，上限 {max}',
+      'exam.imageDeleteError': '图片移除失败：',
+      'exam.imageBusy': '答案图片正在处理中，请稍候再交卷。',
       'exam.textAria': '第 ',
       'exam.textAriaSuffix': ' 题的文本答案',
       'exam.points': ' 分',
@@ -107,6 +124,8 @@ window.__ModuleLoader__.load({
       'review.legend.correct': '答对',
       'review.legend.wrong': '答错',
       'review.legend.blank': '未答',
+      'review.legend.pending': '待批改',
+      'review.legend.partial': '部分得分',
       'review.hint': '逐题回顾：绿色为正确选项，红色为答错的选项；可点击右侧答题卡跳题。',
       'review.tagCorrect': '正确答案',
       'review.tagWrong': '你的选择',
@@ -117,17 +136,29 @@ window.__ModuleLoader__.load({
       'review.correct': '答对',
       'review.incorrect': '答错',
       'review.blankStatus': '未答',
+      'review.partial': '部分得分',
+      'review.pending': '待 AI 批改',
+      'review.pendingHint': '这道题的作答已保存，AI 正在按评分标准批改；完成后得分与反馈会自动更新。',
+      'review.aiFeedback': 'AI 批改反馈',
+      'review.referenceAnswer': '参考答案 / 要点',
+      'review.rubric': '评分标准',
+      'review.noFixedAnswer': '无固定标准答案，按要点给分',
       'review.earned': '得分 ',
       'review.saveHint': '本轮答卷已锁定并归档。',
       'result.badge': '本轮已交卷',
       'result.thanks': '交卷成功，辛苦了',
       'result.final': '最终成绩',
+      'result.provisional': '当前暂计',
       'result.raw': '原始分',
       'result.accuracy': '正确率',
       'result.answered': '已作答',
       'result.correct': '答对',
       'result.incorrect': '答错',
       'result.blank': '未答',
+      'result.partial': '部分得分',
+      'result.pending': '待批改',
+      'result.pendingBadge': '已交卷 · 待 AI 批改',
+      'result.pendingNotice': '还有 {count} 道 AI 批改题等待评分，当前分数由已评分题目暂计。请等待 AI 批改，得分与反馈会自动更新。',
       'result.breakdown': '分题型统计',
       'result.colType': '题型',
       'result.colRight': '答对 / 题量',
@@ -190,7 +221,7 @@ window.__ModuleLoader__.load({
       'start.autoFilesHeading': '【已上传的题库文件】',
       'start.autoFilesInstruction': '请使用文件或终端工具读取上述文件；如果是压缩包，请先解压到工作目录再读取。不要修改原始题库。',
       'start.autoRulesHeading': '【本次出题要求】',
-      'start.autoRules': '请先读取考试规则与题库，核对各题型实际可用题量，再调用 exam_generate 发布试卷；按规则传入 blueprint。不得编题或提前公布答案；若规则包含无法自动判分的开放论述题，请先向我说明。',
+      'start.autoRules': '请先读取考试规则与题库，核对各题型实际可用题量，再调用 exam_generate 发布试卷；按规则传入 blueprint。不得编题或提前公布答案。固定文字答案的填空题用 mode:"text"（grading 默认 auto）；没有固定答案、需要按要点评分、允许大段文字或图片作答的填空题/长文本题用 mode:"text"、grading:"ai"，有参考要点和评分标准时一并传入 referenceAnswer 与 rubric。',
       'start.autoReminderHeading': '【本次提醒说明】',
       'settings.title': '自定义按钮与总提示',
       'settings.desc': '设置仅保存在当前浏览器，并立即用于模考页、会话标题栏与上传题库模式。',
@@ -237,7 +268,7 @@ window.__ModuleLoader__.load({
       'empty.feature.wake': 'AI wakes up when you submit',
       'empty.promptLabel': 'Instructions for AI',
       'empty.promptHint': 'Question types, counts, points and weight all follow your rules; add the bank path, chapter scope or blueprint if needed.',
-      'empty.masterDefault': 'You are the exam author for this mock exam. Read the question-bank files and exam rules I provide, then use exam_generate to compose a paper that follows those rules: question types, counts, order, points and final-score weight all come from the rules, and you must pass the blueprint. Use real questions from the bank with accurate answers; tell me when the paper is ready to answer.',
+      'empty.masterDefault': 'You are the exam author for this mock exam. Read the question-bank files and exam rules I provide, then use exam_generate to compose a paper that follows those rules: question types, counts, order, points and final-score weight all come from the rules, and you must pass the blueprint. Use real questions from the bank with accurate answers. For fill-in or long-text questions without a fixed answer that AI should grade, use mode:"text", grading:"ai" and optionally provide reference points and a rubric. Tell me when the paper is ready to answer.',
       'empty.start': 'Ask AI to compose',
       'empty.starting': 'Notifying AI…',
       'empty.waitingTitle': 'AI is reading the bank and composing your paper',
@@ -258,16 +289,31 @@ window.__ModuleLoader__.load({
       'sheet.unansweredLabel': 'Unanswered',
       'sheet.correctLabel': 'Correct',
       'sheet.wrongLabel': 'Incorrect',
+      'sheet.pendingLabel': 'Pending review',
+      'sheet.partialLabel': 'Partial credit',
       'exam.singleHint': 'Single-choice: exactly one option is correct.',
       'exam.multipleHint': 'Multiple-choice: select every correct option. Full credit only; partial, extra, or wrong selections earn 0.',
       'exam.judgmentHint': 'True / false: decide whether the statement is correct.',
-      'exam.textHint': 'Fill in the blank: type your answer. Automatic grading ignores surrounding or repeated whitespace and letter case, but otherwise requires an exact match.',
+      'exam.textHint': 'Auto-graded fill-in: you may type multiple lines. Grading ignores surrounding or repeated whitespace and letter case, but otherwise requires an exact match.',
+      'exam.aiTextHint': 'AI-graded fill-in / long answer: write as much as you need or attach one or more images. There is no fixed wording; after submission AI grades against the prompt, reference points and rubric, with partial credit possible.',
+      'exam.aiBadge': 'AI-graded',
       'exam.type.single': 'Single-choice',
       'exam.type.multiple': 'Multiple-choice',
       'exam.type.judgment': 'True / false',
       'exam.type.boolean': 'True / false',
       'exam.type.text': 'Fill in the blank',
       'exam.textPlaceholder': 'Type your answer',
+      'exam.aiTextPlaceholder': 'Write your answer here, including multiple paragraphs if needed. You may also attach images below…',
+      'exam.imageLabel': 'Image answers',
+      'exam.addImages': 'Add images',
+      'exam.imagesUploading': 'Uploading images…',
+      'exam.imageHint': 'PNG, JPEG, WEBP, GIF, BMP, TIFF, HEIC/HEIF or AVIF; up to {max} each and {count} images for this question. AI considers text and images when grading.',
+      'exam.removeImage': 'Remove image',
+      'exam.viewImage': 'Open original',
+      'exam.imageUploadError': 'Image upload failed: ',
+      'exam.imageTooLarge': 'Image is too large; limit {max}',
+      'exam.imageDeleteError': 'Could not remove image: ',
+      'exam.imageBusy': 'Answer images are still being processed; wait before submitting.',
       'exam.textAria': 'Text answer for question ',
       'exam.textAriaSuffix': '',
       'exam.points': ' pt',
@@ -289,6 +335,8 @@ window.__ModuleLoader__.load({
       'review.legend.correct': 'Correct',
       'review.legend.wrong': 'Incorrect',
       'review.legend.blank': 'Blank',
+      'review.legend.pending': 'Pending AI',
+      'review.legend.partial': 'Partial credit',
       'review.hint': 'Review: green marks a correct option, red marks a wrong choice. Use the answer sheet to jump.',
       'review.tagCorrect': 'Correct answer',
       'review.tagWrong': 'Your choice',
@@ -299,17 +347,29 @@ window.__ModuleLoader__.load({
       'review.correct': 'Correct',
       'review.incorrect': 'Incorrect',
       'review.blankStatus': 'Blank',
+      'review.partial': 'Partial credit',
+      'review.pending': 'Waiting for AI grading',
+      'review.pendingHint': 'Your response is saved. AI is grading it against the rubric; the score and feedback will update automatically.',
+      'review.aiFeedback': 'AI grading feedback',
+      'review.referenceAnswer': 'Reference answer / key points',
+      'review.rubric': 'Scoring rubric',
+      'review.noFixedAnswer': 'No single fixed answer; scored by key points',
       'review.earned': 'Score ',
       'review.saveHint': 'This round is locked and archived.',
       'result.badge': 'Submitted',
       'result.thanks': 'Submitted — nice work',
       'result.final': 'Final score',
+      'result.provisional': 'Provisional',
       'result.raw': 'Raw score',
       'result.accuracy': 'Accuracy',
       'result.answered': 'Answered',
       'result.correct': 'Correct',
       'result.incorrect': 'Incorrect',
       'result.blank': 'Blank',
+      'result.partial': 'Partial',
+      'result.pending': 'Awaiting AI',
+      'result.pendingBadge': 'Submitted · awaiting AI grading',
+      'result.pendingNotice': '{count} AI-graded questions still need scoring. The current total only counts scored questions and will update automatically with grades and feedback.',
       'result.breakdown': 'By question type',
       'result.colType': 'Type',
       'result.colRight': 'Correct / total',
@@ -372,7 +432,7 @@ window.__ModuleLoader__.load({
       'start.autoFilesHeading': '[Uploaded question-bank files]',
       'start.autoFilesInstruction': 'Read these files with file or terminal tools. If one is an archive, extract it into the working directory first. Do not modify the original banks.',
       'start.autoRulesHeading': '[Exam-generation requirements]',
-      'start.autoRules': 'Read the exam rules and banks first, check how many usable questions exist for each type, then call exam_generate with a blueprint that follows the rules. Never invent questions or reveal answers early. If the rules ask for open-ended subjective questions that cannot be auto-graded, explain that to me first.',
+      'start.autoRules': 'Read the exam rules and banks first, check how many usable questions exist for each type, then call exam_generate with a blueprint that follows the rules. Never invent questions or reveal answers early. Fixed-answer fill-ins use mode:"text" (grading defaults to auto). Fill-in or long-text questions with no fixed wording that should be scored by key points, including answers with large text or images, use mode:"text", grading:"ai"; include referenceAnswer and rubric when available.',
       'start.autoReminderHeading': '[Reminder notes for this exam]',
       'settings.title': 'Customize buttons and master prompt',
       'settings.desc': 'Stored only in this browser and applied immediately to the exam page, Session header, and upload mode.',
@@ -552,6 +612,31 @@ window.__ModuleLoader__.load({
       '.dshx_textInput::placeholder{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}',
       '.dshx_textInput:hover:not(:disabled){border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 46%,var(--dsw-alias-border-l2))}',
       '.dshx_textInput:disabled{opacity:1;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);cursor:default}',
+      '.dshx_textArea{resize:vertical;min-height:110px;display:block}',
+      '.dshx_textArea[data-ai="true"]{min-height:220px}',
+      '.dshx_answerImages{display:flex;flex-direction:column;gap:9px;margin-top:4px}',
+      '.dshx_imageHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}',
+      '.dshx_imageLabel{font-size:13px;line-height:20px;font-weight:650;color:var(--dsw-alias-label-primary)}',
+      '.dshx_imageGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:9px}',
+      '.dshx_imageCard{margin:0;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;overflow:hidden;background:var(--dsw-alias-bg-layer-2)}',
+      '.dshx_imageLink{display:block;color:var(--dsw-alias-label-secondary);text-decoration:none}',
+      '.dshx_imageLink img{display:block;width:100%;height:132px;object-fit:cover;background:var(--dsw-alias-bg-base)}',
+      '.dshx_imageCap{display:flex;align-items:center;gap:7px;min-width:0;padding:6px 8px;font-size:11px;line-height:18px}',
+      '.dshx_imageName{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.dshx_imageRemove{flex:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer;padding:1px 4px;border-radius:5px}',
+      '.dshx_imageRemove:hover{color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-1)}',
+      '.dshx_imageTools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
+      '.dshx_imageTools .dshx_btn{min-height:34px;padding:5px 11px;font-size:12px}',
+      '.dshx_aiReview{display:flex;flex-direction:column;gap:11px;padding:14px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-layer-2)}',
+      '.dshx_aiReviewHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}',
+      '.dshx_aiUserText{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;line-height:1.78;color:var(--dsw-alias-label-primary)}',
+      '.dshx_aiSection{display:flex;flex-direction:column;gap:5px;min-width:0}',
+      '.dshx_aiSectionTitle{font-size:12px;line-height:18px;font-weight:650;color:var(--dsw-alias-label-secondary)}',
+      '.dshx_aiCriteria{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.72;color:var(--dsw-alias-label-primary)}',
+      '.dshx_aiFeedback{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-left:3px solid var(--dsw-alias-brand-primary);border-radius:8px;',
+      'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,var(--dsw-alias-bg-layer-1));font-size:13px;line-height:1.75;color:var(--dsw-alias-label-primary)}',
+      '.dshx_reviewVerdict[data-kind="partial"]{color:var(--dsw-alias-state-warn-primary)}',
+      '.dshx_reviewVerdict[data-kind="pending"]{color:var(--dsw-alias-brand-primary)}',
       '.dshx_optMark{flex:none;font-size:11px;line-height:18px;font-weight:600;padding:2px 7px;border-radius:999px;margin-top:3px;white-space:nowrap}',
       '.dshx_opt[data-result="correct"]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 58%,var(--dsw-alias-border-l2));',
       'background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,var(--dsw-alias-bg-layer-1))}',
@@ -594,6 +679,9 @@ window.__ModuleLoader__.load({
       '.dshx_qbtn[data-result="incorrect"]{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 60%,var(--dsw-alias-border-l2));',
       'background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,var(--dsw-alias-bg-layer-1))}',
       '.dshx_qbtn[data-result="blank"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-border-l2))}',
+      '.dshx_qbtn[data-result="pending"]{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 60%,var(--dsw-alias-border-l2));',
+      'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-layer-1))}',
+      '.dshx_qbtn[data-result="partial"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,var(--dsw-alias-border-l2))}',
       '.dshx_legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
       '.dshx_legendItem{display:inline-flex;align-items:center;gap:5px}',
       '.dshx_dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-border-l2)}',
@@ -616,13 +704,15 @@ window.__ModuleLoader__.load({
       '.dshx_scoreValue{font-size:44px;line-height:1.08;font-weight:800;letter-spacing:-.035em;font-variant-numeric:tabular-nums}',
       '.dshx_scoreMax{font-size:17px;line-height:24px;font-weight:650;color:var(--dsw-alias-label-secondary)}',
       '.dshx_scoreRaw{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}',
-      '.dshx_stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}',
+      '.dshx_stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:9px}',
       '.dshx_stat{display:flex;flex-direction:column;gap:2px;padding:11px 12px;border-radius:12px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}',
       '.dshx_statLabel{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary)}',
       '.dshx_statValue{font-size:21px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums}',
       '.dshx_statValue[data-tone="success"]{color:var(--dsw-alias-state-success-primary)}',
       '.dshx_statValue[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}',
       '.dshx_statValue[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary)}',
+      '.dshx_statValue[data-tone="brand"]{color:var(--dsw-alias-brand-primary)}',
+      '.dshx_resultBadge[data-pending="true"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l2))}',
       '.dshx_breakTitle{margin:0 0 4px;font-size:13px;line-height:20px;font-weight:650}',
       '.dshx_table{width:100%;border-collapse:collapse;font-size:13px;line-height:20px}',
       '.dshx_table th{padding:6px 4px;text-align:left;font-size:11px;line-height:16px;font-weight:600;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l2)}',
@@ -634,6 +724,8 @@ window.__ModuleLoader__.load({
       'background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 7%,var(--dsw-alias-bg-layer-1))}',
       '.dshx_notice[data-tone="warn"]{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 36%,var(--dsw-alias-border-l1));',
       'background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 7%,var(--dsw-alias-bg-layer-1))}',
+      '.dshx_notice[data-tone="brand"]{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 36%,var(--dsw-alias-border-l1));',
+      'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,var(--dsw-alias-bg-layer-1))}',
       '.dshx_resultActions{display:flex;flex-wrap:wrap;gap:9px}',
       '.dshx_resultActions .dshx_btn{min-height:38px;padding:7px 14px}',
       '.dshx_reviewHint{margin:0;padding:0 4px;font-size:12px;line-height:1.7;color:var(--dsw-alias-label-secondary)}',
@@ -703,6 +795,7 @@ window.__ModuleLoader__.load({
       if (name === 'close') return h('svg', common, h('path', { d: 'm7 7 10 10M17 7 7 17' }))
       if (name === 'sliders') return h('svg', common, h('path', { d: 'M4 7h4M12 7h8M4 17h7M15 17h5' }), h('circle', { cx: 10, cy: 7, r: 2 }), h('circle', { cx: 13, cy: 17, r: 2 }))
       if (name === 'copy') return h('svg', common, h('rect', { x: 8.5, y: 8.5, width: 10.5, height: 11, rx: 1.8 }), h('path', { d: 'M15.5 8.5V6.8A1.8 1.8 0 0 0 13.7 5H6.8A1.8 1.8 0 0 0 5 6.8v9.4a1.8 1.8 0 0 0 1.8 1.8h1.7' }))
+      if (name === 'image') return h('svg', common, h('rect', { x: 3.5, y: 5, width: 17, height: 14, rx: 2.5 }), h('circle', { cx: 8.5, cy: 10, r: 1.5 }), h('path', { d: 'm4.5 17 5-4.5 3.2 2.7 2.8-2.4 4 4.2' }))
       return h('svg', common, h('circle', { cx: 12, cy: 12, r: 7 }))
     }
 
@@ -802,6 +895,28 @@ window.__ModuleLoader__.load({
       return 'single'
     }
 
+    /** @param question - public question. @returns "ai" for AI-graded text, otherwise "auto". */
+    function questionGrading(question) {
+      return questionMode(question) === 'text' && question?.grading === 'ai' ? 'ai' : 'auto'
+    }
+
+    /** @param question - public question. @returns whether pictures may be attached to the answer. */
+    function questionAllowsImages(question) {
+      return questionGrading(question) === 'ai' && question?.allowImages !== false
+    }
+
+    /** @param round - public round. @param question - public question. @param answers - text/letter answers. @returns whether a nonblank response exists. */
+    function isQuestionAnswered(round, question, answers) {
+      if ((answers?.[question.id] ?? '') !== '') return true
+      return questionAllowsImages(question) && (round?.answerImages?.[question.id]?.length ?? 0) > 0
+    }
+
+    /** @param sessionId - Session id. @param roundId - round id. @param imageId - answer image id. @returns authenticated same-origin image URL. */
+    function answerImageUrl(sessionId, roundId, imageId) {
+      return '/dsh-exam/answer-images?sessionId=' + encodeURIComponent(sessionId) +
+        '&roundId=' + encodeURIComponent(roundId) + '&imageId=' + encodeURIComponent(imageId)
+    }
+
     /** @param t - translator. @param type - type key. @param label - blueprint label. @returns localized display label. */
     function displayTypeLabel(t, type, label) {
       const key = KNOWN_TYPE_KEYS[type]
@@ -833,7 +948,10 @@ window.__ModuleLoader__.load({
     /** @param section - one blueprint section. @returns exam type hint key. */
     function hintKey(section) {
       const mode = section.mode ?? questionMode({ type: section.type })
-      return mode === 'multiple' ? 'exam.multipleHint' : mode === 'boolean' ? 'exam.judgmentHint' : mode === 'text' ? 'exam.textHint' : 'exam.singleHint'
+      if (mode === 'multiple') return 'exam.multipleHint'
+      if (mode === 'boolean') return 'exam.judgmentHint'
+      if (mode === 'text') return section.grading === 'ai' ? 'exam.aiTextHint' : 'exam.textHint'
+      return 'exam.singleHint'
     }
 
     /**
@@ -1215,19 +1333,85 @@ window.__ModuleLoader__.load({
       badge === null ? null : h('span', { className: 'dshx_optMark' }, badge))
     }
 
+    /** Uploaded picture answers for AI-graded text questions; owner-only, locked after submission. */
+    function AnswerImages({
+      t, sessionId, round, question, images, review, busy, error, onAdd, onRemove,
+      maxBytes, maxCount,
+    }) {
+      const inputRef = React.useRef(null)
+      const hint = t('exam.imageHint').replace('{max}', formatBytes(maxBytes)).replace('{count}', String(maxCount))
+      return h('div', { className: 'dshx_answerImages', 'data-testid': 'exam-answer-images' },
+        h('div', { className: 'dshx_imageHead' },
+          h('span', { className: 'dshx_imageLabel' }, t('exam.imageLabel') + (images.length > 0 ? ' · ' + String(images.length) + ' / ' + String(maxCount) : '')),
+          review
+            ? null
+            : h('div', { className: 'dshx_imageTools' },
+              h('input', {
+                ref: inputRef,
+                type: 'file',
+                multiple: true,
+                accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff,image/heic,image/heif,image/avif',
+                style: { display: 'none' },
+                'data-testid': 'exam-image-input',
+                onChange: (event) => {
+                  const files = Array.from(event.target.files ?? [])
+                  if (files.length > 0) onAdd(question, files)
+                  event.target.value = ''
+                },
+              }),
+              h('button', {
+                type: 'button',
+                className: 'dshx_btn',
+                'data-kind': 'accent',
+                'data-testid': 'exam-add-images',
+                disabled: busy || images.length >= maxCount,
+                onClick: () => inputRef.current?.click(),
+              }, busy ? h('span', { className: 'dshx_spinnerSmall', 'aria-hidden': true }) : h(Icon, { name: 'image', size: 15 }),
+              busy ? t('exam.imagesUploading') : t('exam.addImages')))),
+        review ? null : h('div', { className: 'dshx_hint', 'data-testid': 'exam-image-hint' }, hint),
+        images.length > 0
+          ? h('div', { className: 'dshx_imageGrid', 'data-testid': 'exam-image-grid' }, images.map((image) => {
+            const url = answerImageUrl(sessionId, round.id, image.id)
+            return h('figure', { key: image.id, className: 'dshx_imageCard', 'data-testid': 'exam-answer-image' },
+              h('a', { className: 'dshx_imageLink', href: url, target: '_blank', rel: 'noreferrer', title: t('exam.viewImage') },
+                h('img', { src: url, alt: image.name || t('exam.imageLabel'), loading: 'lazy' })),
+              h('figcaption', { className: 'dshx_imageCap' },
+                h('span', { className: 'dshx_imageName', title: image.name }, image.name),
+                review
+                  ? null
+                  : h('button', {
+                    type: 'button',
+                    className: 'dshx_imageRemove',
+                    'data-testid': 'exam-remove-image',
+                    disabled: busy,
+                    onClick: () => onRemove(question, image),
+                  }, t('exam.removeImage'))))
+          }))
+          : null,
+        error !== null && error !== undefined && error !== ''
+          ? h('div', { className: 'dshx_error', role: 'alert', 'data-testid': 'exam-image-error' }, error)
+          : null)
+    }
+
     /** Current question with answering or review presentation for any blueprint mode. */
-    function QuestionCard({ t, round, question, answers, number, onChoose, onText, onClear, onPrev, onNext }) {
+    function QuestionCard({
+      t, sessionId, round, question, answers, number, onChoose, onText, onClear, onPrev, onNext,
+      imageBusy, imageError, onAddImages, onRemoveImage, maxAnswerImageBytes, maxAnswerImages,
+    }) {
       const review = round.status === 'submitted'
       const mode = questionMode(question)
+      const grading = questionGrading(question)
+      const aiGraded = grading === 'ai'
+      const images = aiGraded && Array.isArray(round.answerImages?.[question.id]) ? round.answerImages[question.id] : []
       const selectedString = answers[question.id] ?? ''
-      const selected = new Set(selectedString.split('').filter(Boolean))
-      const correct = new Set(review && mode !== 'text' ? String(question.correctAnswer ?? '').split('') : [])
+      const selected = new Set(mode === 'text' ? [] : selectedString.split('').filter(Boolean))
+      const correct = new Set(review && !aiGraded && mode !== 'text' ? String(question.correctAnswer ?? '').split('') : [])
       const reviewItem = review ? round.result?.items?.[question.id] : undefined
       const isCorrect = review ? reviewItem?.status === 'correct' : false
-      const isBlank = review ? (reviewItem?.status === 'blank' || selectedString === '') : false
+      const isBlank = review ? reviewItem?.status === 'blank' : false
       const hint = mode === 'multiple' ? t('exam.multipleHint')
         : mode === 'boolean' ? t('exam.judgmentHint')
-          : mode === 'text' ? t('exam.textHint') : t('exam.singleHint')
+          : mode === 'text' ? t(aiGraded ? 'exam.aiTextHint' : 'exam.textHint') : t('exam.singleHint')
       const typeLabel = displayTypeLabel(t, question.type, question.label)
       const options = mode === 'boolean'
         ? [
@@ -1236,21 +1420,37 @@ window.__ModuleLoader__.load({
         ]
         : (question.options ?? [])
       const earned = reviewItem?.earned ?? 0
+      const pictureBlock = aiGraded && (!review || images.length > 0)
+        ? h(AnswerImages, {
+          t, sessionId, round, question, images, review,
+          busy: imageBusy > 0,
+          error: imageError,
+          onAdd: onAddImages,
+          onRemove: onRemoveImage,
+          maxBytes: maxAnswerImageBytes || ANSWER_IMAGE_DEFAULT,
+          maxCount: maxAnswerImages || ANSWER_IMAGES_DEFAULT,
+        })
+        : null
       const answerBody = mode === 'text'
-        ? h('div', { className: 'dshx_textWrap' },
-          h('input', {
-            type: 'text',
-            className: 'dshx_textInput',
-            'data-testid': 'exam-text-answer',
-            'aria-label': t('exam.textAria') + String(question.number) + t('exam.textAriaSuffix'),
-            'aria-labelledby': 'dshx-stem',
-            placeholder: t('exam.textPlaceholder'),
-            value: selectedString,
-            disabled: review,
-            autoComplete: 'off',
-            spellCheck: false,
-            onChange: (event) => onText(question, event.target.value),
-          }))
+        ? (aiGraded && review
+          ? pictureBlock
+          : h('div', { className: 'dshx_textWrap' },
+            h('textarea', {
+              className: 'dshx_textInput dshx_textArea',
+              'data-ai': aiGraded ? 'true' : 'false',
+              'data-testid': 'exam-text-answer',
+              rows: aiGraded ? 8 : 3,
+              maxLength: 100000,
+              'aria-label': t('exam.textAria') + String(question.number) + t('exam.textAriaSuffix'),
+              'aria-labelledby': 'dshx-stem',
+              placeholder: t(aiGraded ? 'exam.aiTextPlaceholder' : 'exam.textPlaceholder'),
+              value: selectedString,
+              disabled: review,
+              autoComplete: 'off',
+              spellCheck: false,
+              onChange: (event) => onText(question, event.target.value),
+            }),
+            pictureBlock))
         : h('div', {
           className: 'dshx_options',
           'data-judgment': mode === 'boolean' ? 'true' : 'false',
@@ -1280,25 +1480,66 @@ window.__ModuleLoader__.load({
             onChoose: (chosen, event) => onChoose(question, chosen, event),
           })
         }))
-      return h('article', { className: 'dshx_card dshx_qcard', 'aria-labelledby': 'dshx-stem', 'data-question': String(question.number), 'data-mode': mode },
+
+      let reviewBlock = null
+      if (review) {
+        if (aiGraded) {
+          const status = reviewItem?.status ?? 'pending'
+          const verdict = status === 'pending' ? t('review.pending')
+            : status === 'partial' ? t('review.partial')
+              : status === 'correct' ? t('review.correct')
+                : status === 'incorrect' ? t('review.incorrect') : t('review.blankStatus')
+          reviewBlock = h('div', { className: 'dshx_aiReview', 'data-testid': 'exam-ai-review', 'data-status': status },
+            h('div', { className: 'dshx_aiReviewHead' },
+              h('span', { className: 'dshx_reviewVerdict', 'data-kind': status, 'data-testid': 'exam-review-verdict' },
+                verdict + ' · ' + t('review.earned') + String(earned) + ' / ' + String(question.points)),
+              h('span', { className: 'dshx_hint' }, t('review.noFixedAnswer'))),
+            selectedString !== ''
+              ? h('div', { className: 'dshx_aiSection' },
+                h('span', { className: 'dshx_aiSectionTitle' }, t('review.yourAnswer')),
+                h('pre', { className: 'dshx_aiUserText', 'data-testid': 'exam-review-user-text' }, selectedString))
+              : (images.length === 0 ? h('div', { className: 'dshx_hint' }, t('review.blank')) : null),
+            status === 'pending'
+              ? h('div', { className: 'dshx_notice', 'data-tone': 'brand', role: 'status', 'data-testid': 'exam-review-pending' },
+                h('span', { className: 'dshx_spinnerSmall', 'aria-hidden': true }), h('span', null, t('review.pendingHint')))
+              : null,
+            question.referenceAnswer !== undefined
+              ? h('div', { className: 'dshx_aiSection' },
+                h('span', { className: 'dshx_aiSectionTitle' }, t('review.referenceAnswer')),
+                h('pre', { className: 'dshx_aiCriteria', 'data-testid': 'exam-reference-answer' }, question.referenceAnswer))
+              : null,
+            question.rubric !== undefined
+              ? h('details', { className: 'dshx_aiSection', 'data-testid': 'exam-rubric' },
+                h('summary', { className: 'dshx_aiSectionTitle' }, t('review.rubric')),
+                h('pre', { className: 'dshx_aiCriteria' }, question.rubric))
+              : null,
+            reviewItem?.feedback !== undefined
+              ? h('div', { className: 'dshx_aiSection', 'data-testid': 'exam-ai-feedback' },
+                h('span', { className: 'dshx_aiSectionTitle' }, t('review.aiFeedback')),
+                h('div', { className: 'dshx_aiFeedback' }, reviewItem.feedback))
+              : null)
+        } else {
+          reviewBlock = h('div', { className: 'dshx_reviewBar', 'data-testid': 'exam-review-bar' },
+            h('span', null, t('review.yourAnswer') + '：', h('strong', null, selectedString === '' ? t('review.blank') : selectedString)),
+            h('span', null, t('review.correctAnswer') + '：', h('strong', null, question.correctAnswer)),
+            h('span', { className: 'dshx_reviewVerdict', 'data-kind': isBlank ? 'blank' : isCorrect ? 'correct' : 'incorrect' },
+              (isBlank ? t('review.blankStatus') : isCorrect ? t('review.correct') : t('review.incorrect')) + ' · ' + t('review.earned') + String(earned) + ' / ' + String(question.points)))
+        }
+      }
+      return h('article', { className: 'dshx_card dshx_qcard', 'aria-labelledby': 'dshx-stem', 'data-question': String(question.number), 'data-mode': mode, 'data-grading': grading },
         h('div', { className: 'dshx_qtop' },
           h('span', { className: 'dshx_qnum' }, t('exam.questionPrefix') + String(question.number) + t('exam.questionSuffix')),
           h('span', { className: 'dshx_type' }, typeLabel),
+          aiGraded ? h('span', { className: 'dshx_type', 'data-testid': 'exam-ai-badge' }, t('exam.aiBadge')) : null,
           h('span', { className: 'dshx_type' }, String(question.points) + t('exam.points')),
           h('span', { className: 'dshx_qtopGrow' }),
-          !review && selectedString !== ''
+          !review && (selectedString !== '' || images.length > 0)
             ? h('button', { type: 'button', className: 'dshx_clear', onClick: onClear, 'data-testid': 'exam-clear' }, t('exam.clear'))
             : null),
         h('h2', { id: 'dshx-stem', className: 'dshx_stem' }, question.stem),
         h('p', { className: 'dshx_qhint' }, hint),
         answerBody,
-        review
-          ? h('div', { className: 'dshx_reviewBar', 'data-testid': 'exam-review-bar' },
-            h('span', null, t('review.yourAnswer') + '：', h('strong', null, selectedString === '' ? t('review.blank') : selectedString)),
-            h('span', null, t('review.correctAnswer') + '：', h('strong', null, question.correctAnswer)),
-            h('span', { className: 'dshx_reviewVerdict', 'data-kind': isBlank ? 'blank' : isCorrect ? 'correct' : 'incorrect' },
-              (isBlank ? t('review.blankStatus') : isCorrect ? t('review.correct') : t('review.incorrect')) + ' · ' + t('review.earned') + String(earned) + ' / ' + String(question.points)))
-          : null,
+        reviewBlock,
         h('div', { className: 'dshx_nav' },
           h('button', { type: 'button', className: 'dshx_btn', onClick: onPrev, disabled: number <= 1, 'data-testid': 'exam-prev' },
             h(Icon, { name: 'arrowLeft', size: 15 }), t('exam.prev')),
@@ -1311,7 +1552,7 @@ window.__ModuleLoader__.load({
     /** Answer-sheet grid grouped by the round's own blueprint sections. */
     function AnswerSheet({ t, round, answers, current, onJump, review }) {
       const total = round.questions.length
-      const answered = round.questions.filter((question) => (answers[question.id] ?? '') !== '').length
+      const answered = round.questions.filter((question) => isQuestionAnswered(round, question, answers)).length
       const blueprint = blueprintOfRound(round)
       let start = 1
       const groups = blueprint.map((section) => {
@@ -1334,7 +1575,7 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dshx_sectionRange' }, String(first) + '–' + String(last))),
             h('div', { className: 'dshx_grid' },
               round.questions.filter((question) => question.type === section.type).map((question) => {
-                const isAnswered = (answers[question.id] ?? '') !== ''
+                const isAnswered = isQuestionAnswered(round, question, answers)
                 let result
                 if (review) {
                   result = round.result?.items?.[question.id]?.status
@@ -1342,7 +1583,10 @@ window.__ModuleLoader__.load({
                 }
                 const label = t('sheet.goQuestion') + String(question.number) + t('sheet.qSuffix') + ' · ' +
                   (review
-                    ? t(result === 'correct' ? 'sheet.correctLabel' : result === 'incorrect' ? 'sheet.wrongLabel' : 'sheet.unansweredLabel')
+                    ? t(result === 'correct' ? 'sheet.correctLabel'
+                      : result === 'incorrect' ? 'sheet.wrongLabel'
+                        : result === 'pending' ? 'sheet.pendingLabel'
+                          : result === 'partial' ? 'sheet.partialLabel' : 'sheet.unansweredLabel')
                     : t(isAnswered ? 'sheet.answeredLabel' : 'sheet.unansweredLabel'))
                 return h('button', {
                   key: question.id,
@@ -1362,6 +1606,12 @@ window.__ModuleLoader__.load({
             ? h(React.Fragment, null,
               h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'success' }), t('review.legend.correct')),
               h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'error' }), t('review.legend.wrong')),
+              (round.result?.partialCount ?? 0) > 0
+                ? h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'warn' }), t('review.legend.partial'))
+                : null,
+              (round.result?.pendingCount ?? 0) > 0
+                ? h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'brand' }), t('review.legend.pending'))
+                : null,
               h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'warn' }), t('review.legend.blank')))
             : h(React.Fragment, null,
               h('span', { className: 'dshx_legendItem' }, h('span', { className: 'dshx_dot', 'data-tone': 'brand' }), t('sheet.answeredLabel')),
@@ -1371,17 +1621,28 @@ window.__ModuleLoader__.load({
     /** Summary of one submitted round. */
     function ResultCard({ t, round, waitingNewRound, newRoundError, onOpenChat, onNewRound }) {
       const result = round.result
+      const pendingCount = result.pendingCount ?? 0
+      const partialCount = result.partialCount ?? 0
+      const awaitingAI = pendingCount > 0
       const notices = []
-      if (waitingNewRound) {
+      if (awaitingAI) {
+        notices.push(h('div', { key: 'grading', className: 'dshx_notice', 'data-tone': 'brand', role: 'status', 'data-testid': 'exam-grading-pending' },
+          h('span', { className: 'dshx_spinnerSmall', 'aria-hidden': true }),
+          h('span', null, t('result.pendingNotice').replace('{count}', String(pendingCount)))))
+      }
+      if (awaitingAI && round.notified !== true) {
+        notices.push(h('div', { key: 'grading-offline', className: 'dshx_notice', 'data-tone': 'warn', role: 'status', 'data-testid': 'exam-notify-state' },
+          h(Icon, { name: 'refresh', size: 16 }), h('span', null, t('result.aiDeferred'))))
+      } else if (!awaitingAI && waitingNewRound) {
         notices.push(h('div', { key: 'new', className: 'dshx_notice', 'data-tone': 'warn', role: 'status', 'data-testid': 'exam-new-round-waiting' },
           h('span', { className: 'dshx_spinnerSmall', 'aria-hidden': true }), h('span', null, t('result.waitingNew'))))
-      } else if (round.notified !== true) {
+      } else if (!awaitingAI && round.notified !== true) {
         notices.push(h('div', { key: 'offline', className: 'dshx_notice', 'data-tone': 'warn', role: 'status', 'data-testid': 'exam-notify-state' },
           h(Icon, { name: 'refresh', size: 16 }), h('span', null, t('result.aiDeferred'))))
-      } else if (round.intent === 'new_round') {
+      } else if (!awaitingAI && round.intent === 'new_round') {
         notices.push(h('div', { key: 'newok', className: 'dshx_notice', 'data-tone': 'success', role: 'status', 'data-testid': 'exam-notify-state' },
           h(Icon, { name: 'check', size: 16 }), h('span', null, t('result.aiNewRound'))))
-      } else {
+      } else if (!awaitingAI) {
         notices.push(h('div', { key: 'review', className: 'dshx_notice', 'data-tone': 'success', role: 'status', 'data-testid': 'exam-notify-state' },
           h(Icon, { name: 'check', size: 16 }), h('span', null, t('result.aiNotified'))))
       }
@@ -1392,22 +1653,29 @@ window.__ModuleLoader__.load({
         section.type,
         displayTypeLabel(t, section.type, section.label),
       ])
-      return h('section', { className: 'dshx_card dshx_resultCard', 'aria-labelledby': 'dshx-result-title', 'data-testid': 'exam-result' },
+      return h('section', { className: 'dshx_card dshx_resultCard', 'aria-labelledby': 'dshx-result-title', 'data-testid': 'exam-result', 'data-grading-status': awaitingAI ? 'pending' : 'complete' },
         h('div', { className: 'dshx_resultTop' },
           h('div', null,
-            h('span', { className: 'dshx_resultBadge' }, h(Icon, { name: 'check', size: 14 }), t('result.badge')),
+            h('span', { className: 'dshx_resultBadge', 'data-pending': awaitingAI ? 'true' : 'false' },
+              h(Icon, { name: awaitingAI ? 'refresh' : 'check', size: 14 }), t(awaitingAI ? 'result.pendingBadge' : 'result.badge')),
             h('h1', { id: 'dshx-result-title', className: 'dshx_resultTitle' }, round.title + ' · ' + t('result.thanks'))),
           h('div', { className: 'dshx_scoreBox' },
-            h('span', { className: 'dshx_scoreLabel' }, t('result.final')),
+            h('span', { className: 'dshx_scoreLabel' }, t(awaitingAI ? 'result.provisional' : 'result.final')),
             h('div', { className: 'dshx_scoreLine' },
-              h('span', { className: 'dshx_scoreValue', 'data-testid': 'exam-final-score' }, String(result.weightedScore)),
+              h('span', { className: 'dshx_scoreValue', 'data-testid': 'exam-final-score', 'data-provisional': awaitingAI ? 'true' : 'false' }, String(result.weightedScore)),
               h('span', { className: 'dshx_scoreMax' }, '/ ' + String(result.weightedMax))),
             h('span', { className: 'dshx_scoreRaw' }, t('result.raw') + ' ' + String(result.rawScore) + ' / ' + String(result.rawMax) + ' · × ' + String(result.weightPercent) + '% · ' + t('result.accuracy') + ' ' + String(result.accuracyPercent) + '%'))),
         h('div', { className: 'dshx_stats' },
-          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.answered')), h('span', { className: 'dshx_statValue' }, String(result.answeredCount))),
-          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.correct')), h('span', { className: 'dshx_statValue', 'data-tone': 'success' }, String(result.correctCount))),
-          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.incorrect')), h('span', { className: 'dshx_statValue', 'data-tone': 'error' }, String(result.incorrectCount))),
-          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.blank')), h('span', { className: 'dshx_statValue', 'data-tone': 'warn' }, String(result.blankCount)))),
+          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.answered')), h('span', { className: 'dshx_statValue', 'data-testid': 'exam-count-answered' }, String(result.answeredCount))),
+          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.correct')), h('span', { className: 'dshx_statValue', 'data-tone': 'success', 'data-testid': 'exam-count-correct' }, String(result.correctCount))),
+          partialCount > 0
+            ? h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.partial')), h('span', { className: 'dshx_statValue', 'data-tone': 'warn', 'data-testid': 'exam-count-partial' }, String(partialCount)))
+            : null,
+          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.incorrect')), h('span', { className: 'dshx_statValue', 'data-tone': 'error', 'data-testid': 'exam-count-incorrect' }, String(result.incorrectCount))),
+          pendingCount > 0
+            ? h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.pending')), h('span', { className: 'dshx_statValue', 'data-tone': 'brand', 'data-testid': 'exam-count-pending' }, String(pendingCount)))
+            : null,
+          h('div', { className: 'dshx_stat' }, h('span', { className: 'dshx_statLabel' }, t('result.blank')), h('span', { className: 'dshx_statValue', 'data-tone': 'warn', 'data-testid': 'exam-count-blank' }, String(result.blankCount)))),
         h('div', null,
           h('h3', { className: 'dshx_breakTitle' }, t('result.breakdown')),
           h('table', { className: 'dshx_table' },
@@ -1416,23 +1684,23 @@ window.__ModuleLoader__.load({
               h('th', null, t('result.colRight')),
               h('th', null, t('result.colScore')))),
             h('tbody', null, typeRows.map(([type, label]) => {
-              const bucket = result.byType?.[type] ?? { correct: 0, total: 0, earned: 0, max: 0 }
+              const bucket = result.byType?.[type] ?? { correct: 0, total: 0, pending: 0, earned: 0, max: 0 }
               return h('tr', { key: type, 'data-type': type },
                 h('td', null, label),
-                h('td', null, String(bucket.correct) + ' / ' + String(bucket.total)),
+                h('td', null, String(bucket.correct) + ' / ' + String(bucket.total) + ((bucket.pending ?? 0) > 0 ? ' · ' + t('result.pending') + ' ' + String(bucket.pending) : '')),
                 h('td', null, String(bucket.earned) + ' / ' + String(bucket.max)))
             })))),
         notices,
         h('div', { className: 'dshx_resultActions' },
           h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'primary', onClick: onOpenChat, 'data-testid': 'exam-result-chat' }, h(Icon, { name: 'chat', size: 15 }), t(round.intent === 'new_round' ? 'result.openChatNew' : 'result.openChat')),
-          waitingNewRound
+          waitingNewRound || awaitingAI
             ? null
             : h('button', { type: 'button', className: 'dshx_btn', 'data-kind': 'accent', onClick: onNewRound, 'data-testid': 'exam-new-round' }, h(Icon, { name: 'refresh', size: 15 }), t(newRoundError ? 'result.remind' : 'result.newRound'))))
     }
 
     /** Modal confirmation with two submit intents. */
     function ConfirmDialog({ t, active, answers, submitting, error, onCancel, onSubmit }) {
-      const unanswered = active.questions.filter((question) => (answers[question.id] ?? '') === '').length
+      const unanswered = active.questions.filter((question) => !isQuestionAnswered(active, question, answers)).length
       React.useEffect(() => {
         const onKey = (event) => {
           if (event.key === 'Escape' && !submitting) onCancel()
@@ -1557,6 +1825,8 @@ window.__ModuleLoader__.load({
       const [confirmOpen, setConfirmOpen] = React.useState(false)
       const [submitting, setSubmitting] = React.useState(false)
       const [submitError, setSubmitError] = React.useState('')
+      const [imageBusyCount, setImageBusyCount] = React.useState(0)
+      const [imageError, setImageError] = React.useState({ questionId: '', message: '' })
       const [newRoundPending, setNewRoundPending] = React.useState(false)
       const [newRoundError, setNewRoundError] = React.useState('')
       const lastRoundRef = React.useRef(null)
@@ -1568,6 +1838,8 @@ window.__ModuleLoader__.load({
       answersRef.current = effectiveAnswers
       const readyQuestionFiles = questionFiles.filter((file) => file.status === 'ready')
       const uploadPreview = composeUploadPrompt(t, { master: masterPrompt, reminder, files: readyQuestionFiles })
+      const maxAnswerImageBytes = exam?.limits?.answerImageBytes ?? ANSWER_IMAGE_DEFAULT
+      const maxAnswerImages = exam?.limits?.answerImagesPerQuestion ?? ANSWER_IMAGES_DEFAULT
 
       // New round published by AI: reset navigation, draft and transient notices.
       React.useEffect(() => {
@@ -1584,6 +1856,7 @@ window.__ModuleLoader__.load({
           setNewRoundError('')
           setSaveError('')
           setSaveState('idle')
+          setImageError({ questionId: '', message: '' })
           if (active?.status === 'ready') setDraft({ roundId: active.id, answers: { ...active.answers } })
           else setDraft({ roundId: null, answers: {} })
         }
@@ -1791,6 +2064,72 @@ window.__ModuleLoader__.load({
         queueSave(active.id, updated)
       }, [active?.id, active?.status, queueSave])
 
+      /** Remove one or more persisted answer images from the open round and refresh the draft view. */
+      const deleteAnswerImages = React.useCallback(async (question, images) => {
+        if (active === null || active.status !== 'ready' || !Array.isArray(images) || images.length === 0) return
+        setImageBusyCount((count) => count + 1)
+        setImageError({ questionId: '', message: '' })
+        let latest = null
+        let failure = null
+        try {
+          for (const image of images) {
+            try {
+              const query = '?sessionId=' + encodeURIComponent(sessionId) + '&roundId=' + encodeURIComponent(active.id) +
+                '&questionId=' + encodeURIComponent(question.id) + '&imageId=' + encodeURIComponent(image.id)
+              const response = await fetch('/dsh-exam/answer-images' + query, { method: 'DELETE', credentials: 'same-origin' })
+              let data = null
+              try { data = await response.json() } catch { /* handled below */ }
+              if (!response.ok || data === null || data.ok !== true) throw new Error(data?.error || ('HTTP ' + response.status))
+              latest = data.exam
+            } catch (cause) {
+              failure = cause
+            }
+          }
+          if (latest !== null) commitExam(latest)
+          if (failure !== null) {
+            setImageError({ questionId: question.id, message: t('exam.imageDeleteError') + (failure instanceof Error ? failure.message : String(failure)) })
+          }
+        } finally {
+          setImageBusyCount((count) => Math.max(0, count - 1))
+        }
+      }, [active?.id, active?.status, commitExam, sessionId, t])
+
+      /** Upload one or more pictures for an AI-graded text question; the Host persists and locks them at submit. */
+      const uploadAnswerImages = React.useCallback(async (question, selected) => {
+        if (active === null || active.status !== 'ready' || !questionAllowsImages(question)) return
+        const files = Array.from(selected ?? [])
+        if (files.length === 0) return
+        setImageBusyCount((count) => count + 1)
+        setImageError({ questionId: '', message: '' })
+        const errors = []
+        try {
+          for (const file of files) {
+            if (file === null || typeof file !== 'object' || typeof file.name !== 'string' || typeof file.size !== 'number') continue
+            if (file.size > maxAnswerImageBytes) {
+              errors.push(file.name + '：' + t('exam.imageTooLarge').replace('{max}', formatBytes(maxAnswerImageBytes)))
+              continue
+            }
+            try {
+              const query = '?sessionId=' + encodeURIComponent(sessionId) + '&roundId=' + encodeURIComponent(active.id) +
+                '&questionId=' + encodeURIComponent(question.id) + '&name=' + encodeURIComponent(file.name)
+              const response = await fetch('/dsh-exam/answer-images' + query, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file,
+              })
+              let data = null
+              try { data = await response.json() } catch { /* handled below */ }
+              if (!response.ok || data === null || data.ok !== true) throw new Error(data?.error || ('HTTP ' + response.status))
+              commitExam(data.exam)
+            } catch (cause) {
+              errors.push(file.name + '：' + (cause instanceof Error ? cause.message : String(cause)))
+            }
+          }
+          if (errors.length > 0) setImageError({ questionId: question.id, message: t('exam.imageUploadError') + errors.join('；') })
+        } finally {
+          setImageBusyCount((count) => Math.max(0, count - 1))
+        }
+      }, [active?.id, active?.status, commitExam, maxAnswerImageBytes, sessionId, t])
+
       const clearQuestion = React.useCallback((question) => {
         if (active === null || active.status !== 'ready') return
         const updated = { ...answersRef.current }
@@ -1799,7 +2138,9 @@ window.__ModuleLoader__.load({
         setDraft({ roundId: active.id, answers: updated })
         setSaveError('')
         queueSave(active.id, updated)
-      }, [active?.id, active?.status, queueSave])
+        const images = questionAllowsImages(question) && Array.isArray(active.answerImages?.[question.id]) ? active.answerImages[question.id] : []
+        if (images.length > 0) void deleteAnswerImages(question, images)
+      }, [active?.id, active?.status, active?.answerImages, deleteAnswerImages, queueSave])
 
       // A rapid double/triple click (or a duplicated click event) must move
       // exactly one question. Ignore any extra click in the same burst before
@@ -1850,6 +2191,10 @@ window.__ModuleLoader__.load({
 
       const submit = React.useCallback(async (intent) => {
         if (active === null || active.status !== 'ready' || submitting) return
+        if (imageBusyCount > 0) {
+          setSubmitError(t('exam.imageBusy'))
+          return
+        }
         setSubmitting(true)
         setSubmitError('')
         saveRef.current.pending = null
@@ -1872,7 +2217,7 @@ window.__ModuleLoader__.load({
         } finally {
           setSubmitting(false)
         }
-      }, [active?.id, active?.status, submitting, sessionId, commitExam])
+      }, [active?.id, active?.status, submitting, sessionId, commitExam, imageBusyCount, t])
 
       const askNewRound = React.useCallback(async () => {
         if (newRoundPending) return
@@ -1929,7 +2274,7 @@ window.__ModuleLoader__.load({
       } else {
         const question = active.questions[Math.max(0, Math.min(active.questions.length - 1, currentNumber - 1))]
         const review = active.status === 'submitted'
-        const answeredCount = active.questions.filter((entry) => (effectiveAnswers[entry.id] ?? '') !== '').length
+        const answeredCount = active.questions.filter((entry) => isQuestionAnswered(active, entry, effectiveAnswers)).length
         const waitingNewRound = newRoundPending || (review && active.intent === 'new_round' && active.notified === true)
         body = h('div', { className: 'dshx_body' },
           h('main', { className: 'dshx_mainCol' },
@@ -1940,6 +2285,7 @@ window.__ModuleLoader__.load({
             review ? h('p', { className: 'dshx_reviewHint' }, t('review.hint')) : null,
             h(QuestionCard, {
               t,
+              sessionId,
               round: active,
               question,
               answers: effectiveAnswers,
@@ -1949,6 +2295,12 @@ window.__ModuleLoader__.load({
               onClear: () => clearQuestion(question),
               onPrev: (event) => stepQuestion(event, -1),
               onNext: (event) => stepQuestion(event, 1),
+              imageBusy: imageBusyCount,
+              imageError: imageError.questionId === question.id ? imageError.message : '',
+              onAddImages: uploadAnswerImages,
+              onRemoveImage: (entry, image) => { void deleteAnswerImages(entry, [image]) },
+              maxAnswerImageBytes,
+              maxAnswerImages,
             })),
           h('aside', { className: 'dshx_sideCol' },
             h(AnswerSheet, {
@@ -1966,12 +2318,20 @@ window.__ModuleLoader__.load({
                     t('exam.savedError') + saveError,
                     h('button', { type: 'button', className: 'dshx_clear', onClick: retrySave }, t('save.retry')))
                   : null,
+                imageBusyCount > 0
+                  ? h('div', { className: 'dshx_hint', role: 'status', 'data-testid': 'exam-image-busy' }, t('exam.imageBusy'))
+                  : null,
                 h('button', {
                   type: 'button',
                   className: 'dshx_btn dshx_submit',
                   'data-kind': 'primary',
                   'data-testid': 'exam-submit',
-                  onClick: () => { setSubmitError(''); setConfirmOpen(true) },
+                  disabled: imageBusyCount > 0,
+                  onClick: () => {
+                    if (imageBusyCount > 0) { setSubmitError(t('exam.imageBusy')); return }
+                    setSubmitError('')
+                    setConfirmOpen(true)
+                  },
                 }, t('exam.submit') + ' · ' + String(answeredCount) + '/' + String(active.questions.length)))
               : h('div', { className: 'dshx_hint', style: { padding: '0 4px' } }, t('review.saveHint'))),
           confirmOpen && !review

@@ -86,7 +86,7 @@ function hostContext() {
   return ctx
 }
 
-test('Host entry mounts one service, five exact routes, and the deferred listener', (t) => {
+test('Host entry mounts one service, six exact routes, and the deferred listener', (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-host-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   assert.equal(host.name, 'dsh-exam')
@@ -95,7 +95,7 @@ test('Host entry mounts one service, five exact routes, and the deferred listene
   host.apply(ctx, { dataDir, uploadDir: path.join(dataDir, 'exam-uploads') })
   assert.ok(ctx.exam instanceof ExamService)
   assert.deepEqual([...ctx.routes.keys()].sort(), [
-    '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/state', '/dsh-exam/submit', '/dsh-exam/uploads',
+    '/dsh-exam/answer-images', '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/state', '/dsh-exam/submit', '/dsh-exam/uploads',
   ])
   for (const dispose of ctx.disposers) assert.equal(typeof dispose, 'function')
   const created = ctx.listeners.get('agent/created') ?? []
@@ -153,9 +153,9 @@ test('mounting a fresh service reconciles a pending wake for an already-live Age
   assert.equal(fresh.exam.load('sess-live').rounds[0].wakeMode, 'start')
 })
 
-test('toolDefinitions exposes exactly three model-facing exam tools, not user-only mutations', () => {
+test('toolDefinitions exposes exactly four model-facing exam tools, not user-only answer mutations', () => {
   const tools = preset.toolDefinitions({})
-  assert.deepEqual(tools.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status'])
+  assert.deepEqual(tools.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers'])
   assert.equal(preset.name, 'dsh-exam-tools')
   assert.deepEqual(preset.inject, ['tools', 'exam'])
   for (const tool of tools) {
@@ -164,24 +164,37 @@ test('toolDefinitions exposes exactly three model-facing exam tools, not user-on
     assert.equal(typeof tool.execute, 'function')
     assert.equal(typeof tool.output.render, 'function')
     assert.equal(tool.output.schema.type, 'object')
-    assert.equal(/submit|answer_save|record/.test(tool.name), false)
+    assert.equal(/submit|answer_save|record|upload_image|remove_image/.test(tool.name), false)
   }
-  const [generate, query, status] = tools
+  const [generate, query, status, grade] = tools
   assert.deepEqual(generate.parameters.required, ['questions'])
   assert.equal(generate.parameters.properties.questions.minItems, 1)
   assert.equal(generate.parameters.properties.questions.maxItems, 500)
   assert.equal(generate.parameters.properties.blueprint.type, 'array')
   assert.deepEqual(generate.parameters.properties.blueprint.items.properties.mode.enum, ['single', 'multiple', 'boolean', 'text'])
   assert.equal(generate.parameters.properties.questions.items.properties.type.enum, undefined)
+  assert.equal(generate.parameters.properties.questions.items.properties.grading.enum.includes('ai'), true)
+  assert.equal(generate.parameters.properties.questions.items.properties.allowImages.type, 'boolean')
+  assert.equal(generate.parameters.properties.blueprint.items.properties.grading.enum.includes('ai'), true)
+  assert.deepEqual(generate.parameters.properties.questions.items.required, ['type', 'stem'])
   assert.match(generate.description, /NOT fixed/)
   assert.match(generate.description, /blueprint/)
+  assert.match(generate.description, /grading:"ai"/)
+  assert.match(generate.description, /100000 characters/)
   assert.equal(query.isConcurrencySafe({}), true)
   assert.equal(status.isConcurrencySafe({}), true)
   assert.equal(generate.isConcurrencySafe, undefined)
+  assert.equal(grade.isConcurrencySafe, undefined)
+  assert.deepEqual(grade.parameters.required, ['grades'])
+  assert.deepEqual(grade.parameters.properties.grades.items.required, ['questionNumber', 'earned'])
+  assert.deepEqual(Object.keys(grade.parameters.properties.grades.items.properties), ['questionNumber', 'earned', 'feedback'])
+  assert.match(grade.description, /pending/)
+  assert.match(grade.description, /partial credit/)
+  assert.match(status.description, /pendingCount/)
   assert.throws(() => preset.toolDefinitions(undefined), /exam service is unavailable/)
 })
 
-test('preset apply registers the three tools on its scoped tool registry', (t) => {
+test('preset apply registers the four tools on its scoped tool registry', (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-preset-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   const service = new ExamService(hostContext(), { dataDir })
@@ -192,8 +205,8 @@ test('preset apply registers the three tools on its scoped tool registry', (t) =
     tools: { register(definition) { registered.push(definition); return () => {} } },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
   })
-  assert.deepEqual(registered.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status'])
-  assert.equal(disposers.length, 3)
+  assert.deepEqual(registered.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers'])
+  assert.equal(disposers.length, 4)
 })
 
 test('the tool bodies drive the same service as the Host and render canonical output', async (t) => {
@@ -204,7 +217,7 @@ test('the tool bodies drive the same service as the Host and render canonical ou
   const service = ctx.exam
   const tools = preset.toolDefinitions(service)
   const exec = { agent: { session: { id: 's1' } } }
-  const [generate, query, status] = tools
+  const [generate, query, status, grade] = tools
 
   await assert.rejects(() => generate.execute(paper(), {}), /只能在 dsh-exam 模考会话内调用/)
   const generated = await generate.execute(paper(), exec)
@@ -250,6 +263,55 @@ test('the tool bodies drive the same service as the Host and render canonical ou
   assert.equal(statusAfter.rounds[0].weightedScore, 1)
   assert.equal(statusAfter.rounds[0].notified, false, 'no live Agent in this tool test')
   assert.match(statusAfter.guidance, /已交卷/)
+  await assert.rejects(() => grade.execute({ grades: [{ questionNumber: 1, earned: 1 }] }, exec), /只能批改 grading:"ai"/)
+})
+
+test('the model tools generate and grade an AI-graded long-text question end to end', async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-ai-tools-'))
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }))
+  const ctx = hostContext()
+  host.apply(ctx, { dataDir, answerImagesDir: path.join(dataDir, 'exam-answer-images') })
+  const service = ctx.exam
+  const tools = preset.toolDefinitions(service)
+  const exec = { agent: { session: { id: 'ai-tool-session' } } }
+  const [generate, query, status, grade] = tools
+  const aiPaper = {
+    title: 'AI 长文本工具测试',
+    weightPercent: 100,
+    blueprint: [{ type: 'essay', label: '材料分析', mode: 'text', grading: 'ai', count: 1, points: 5 }],
+    questions: [{
+      type: 'essay', stem: '结合材料谈谈你的理解。',
+      referenceAnswer: '可从背景、内涵、影响三个角度作答。', rubric: '观点明确 2 分，论证充分 3 分。',
+    }],
+  }
+  const generated = await generate.execute(aiPaper, exec)
+  assert.equal(generated.blueprint[0].grading, 'ai')
+  service.recordAnswers('ai-tool-session', 'r1', { q1: '第一段：背景。\n\n第二段：我的理解与论证。' })
+  await service.submit('ai-tool-session', 'r1', undefined, 'review')
+  const waiting = await query.execute({}, exec)
+  assert.equal(waiting.items[0].status, 'pending')
+  assert.equal(waiting.items[0].grading, 'ai')
+  assert.equal(waiting.items[0].userAnswer.includes('\n\n'), true)
+  assert.match(waiting.items[0].rubric, /论证充分/)
+  assert.equal(waiting.score.rawScore, 0)
+  assert.equal(waiting.score.pendingCount, 1)
+  const before = await status.execute({}, exec)
+  assert.equal(before.rounds[0].gradingStatus, 'pending')
+  assert.match(before.guidance, /exam_grade_answers/)
+
+  const graded = await grade.execute({ grades: [{ questionNumber: 1, earned: 3.5, feedback: '观点明确，论证还可补充实例。' }] }, exec)
+  assert.equal(graded.gradingStatus, 'complete')
+  assert.equal(graded.score.rawScore, 3.5)
+  assert.equal(graded.score.weightedScore, 3.5)
+  assert.equal(graded.pendingCount, 0)
+  assert.match(grade.output.render({}, graded)[0].text, /AI 批改已完成/)
+  assert.match(grade.output.render({}, graded)[0].text, /论证还可补充实例/)
+  const after = await query.execute({}, exec)
+  assert.equal(after.items[0].status, 'partial')
+  assert.equal(after.items[0].earned, 3.5)
+  assert.equal(after.items[0].feedback, '观点明确，论证还可补充实例。')
+  assert.equal(after.score.gradingStatus, 'complete')
+  await assert.rejects(() => grade.execute({ grades: [{ questionNumber: 1, earned: 6 }] }, exec), /earned 必须是 0–5/)
 })
 
 test('persistent file lives under DSH_HOME/exam-data and contains no model prompt secret beyond saved state', async (t) => {
