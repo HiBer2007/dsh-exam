@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-exam",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "description": "dsh-exam: an independent exam Agent preset with fixed-answer or AI-graded fill/long-text questions, multi-image answers, partial credit and feedback, a question-bank upload wizard, live prompt preview, customizable return buttons, dynamic exam generation, answer-sheet queries, and submission wake-ups.",

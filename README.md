@@ -95,7 +95,7 @@ AI 会按你提供的路径读取文件；插件支持不限于某一套题库�
 | `questions` | 是 | 1–500 道题，按显示顺序排列 |
 | `blueprint` | 规则有明确题型/配比时必填 | 1–30 个分区：`type`（题目共用的题型键）、`label`（页面显示名称）、`mode`（`single / multiple / boolean / text`）、`count`（题量）、可选 `points`（该题型默认原始分）、可选 `grading`（仅 `text`：默认 `auto` 或 `ai`） |
 | `title` | 否 | 页面显示标题，≤120 字符，默认“模拟考试” |
-| `weightPercent` | 否 | 最终成绩折算百分比，默认 `50`（即 ×50%，原始分 100 → 折后 50）；选填 1–100 的数字，不要传 `0.5` |
+| `weightPercent` | 否 | 最终成绩折算百分比，默认 `100`（即 ×100%，不折算，原始分等于最终成绩）；仅当规则明确要求折算时传较小的 1–100 数字（例如 50 表示 ×50%），不要传 `0.5` |
 
 题目对象：
 
@@ -221,7 +221,7 @@ AI 批改是第二轮写入：`exam_grade_answers` 只写入 `aiGrades` 并重�
 - `text` + `grading: "auto"`：规范化文本（Unicode NFKC、去除首尾空白、合并连续空白、忽略大小写）完全相等才得全部分值；
 - `text` + `grading: "ai"`：作答文字（保留段落与内部空白）与图片由 AI 综合评分。`exam_grade_answers` 的 `earned` 限制在 `0 ≤ earned ≤ question.points`，允许小数与部分分；`earned === points` 记 `correct`，`0 < earned < points` 记 `partial`，`earned === 0` 且已作答记 `incorrect`。未答（文字为空且无图片）直接记 `blank` 得 0，不进入待批改；已作答但尚无有效 AI 评分记 `pending` 得 0 并只计入暂计分。
 - 未答：0；
-- `原始分 = Σ 各题 earned`；`最终成绩 = 原始分 × weightPercent / 100`。默认每题 1 分、权重 50%；但题型数量、总分、评分方式与权重都由当次蓝图决定，并不假定必须 100 题或 50 分满分。`correct / partial / incorrect / blank / pending` 五类计数互斥，合计等于总题数；`answeredCount = total - blank`（含已答待批改）。
+- `原始分 = Σ 各题 earned`；`最终成绩 = 原始分 × weightPercent / 100`。默认每题 1 分、权重 100%（不折算）；只有规则明确指定时才降低权重（如 50 表示 ×50%）。题型数量、总分、评分方式与权重都由当次蓝图决定，并不假定必须 100 题或 50 分满分。`correct / partial / incorrect / blank / pending` 五类计数互斥，合计等于总题数；`answeredCount = total - blank`（含已答待批改）。
 
 ## 架构与文件
 
@@ -245,9 +245,10 @@ AI 批改是第二轮写入：`exam_grade_answers` 只写入 `aiGrades` 并重�
 node --test test/core.test.mjs test/host.test.mjs
 ```
 
-测试只依赖 Node.js 内置模块，不需要安装 npm 依赖。33 个测试（core 25 + host 8）覆盖：
+测试只依赖 Node.js 内置模块，不需要安装 npm 依赖。34 个测试（core 26 + host 8）覆盖：
 
 - 50 单选 / 30 多选 / 20 判断 的回归蓝图：全对得分、多选部分选择 0 分、未答、79 分原始 → 39.5 分折后、重复交卷幂等、运行中 `steer`、离线补发、启动补发；
+- 默认权重为 100%：省略 `weightPercent` 时原始分 100 → 最终满分 100，答对 1 分原始题得最终 1 分；显式传 50 等规则值仍按该权重折算，`null` 使用默认，非法 0 被拒绝；
 - 任意蓝图：2 个自定义单选 + 2 个文本填空 + 1 个正误判断 + 1 个多选，共 6 题、题型键自定义、分区分值不同；文本忽略大小写/空白；原始分 8/15、权重 40% → 3.2/6；`onlyIncorrect` 只返回答错题；
 - 蓝图缺失模式、冲突、重复、超上限、未知题型、错误答案格式等拒绝路径；
 - 未带 `blueprint` 的旧轮次兼容；
@@ -288,7 +289,7 @@ SPDX-License-Identifier: LicenseRef-OIHS-1.3
 
 ## English summary
 
-`dsh-exam` adds an independent **Mock exam** Agent preset (`exam`) with four scoped tools and a full-page exam UI for that preset's Sessions. **Question types, grading and composition are not fixed:** AI reads each exam's own rules and question bank, then calls `exam_generate` with a dynamic `blueprint` (type key, display label, mode, count, optional points and grading per section). Supported response modes are single-choice, multiple-choice, true/false, and text. Text defaults to `grading:"auto"`: a fixed exact-match answer is required. Setting `grading:"ai"` (on a blueprint section or question) makes it an AI-graded fill-in or free-response question with no required fixed answer; optional `referenceAnswer` and `rubric` supply key points and scoring criteria. AI-graded text supports long multi-paragraph answers up to 100,000 characters, may attach multiple images by default, and can receive partial credit.
+`dsh-exam` adds an independent **Mock exam** Agent preset (`exam`) with four scoped tools and a full-page exam UI for that preset's Sessions. **Question types, grading and composition are not fixed:** AI reads each exam's own rules and question bank, then calls `exam_generate` with a dynamic `blueprint` (type key, display label, mode, count, optional points and grading per section). Supported response modes are single-choice, multiple-choice, true/false, and text. Text defaults to `grading:"auto"`: a fixed exact-match answer is required. Setting `grading:"ai"` (on a blueprint section or question) makes it an AI-graded fill-in or free-response question with no required fixed answer; optional `referenceAnswer` and `rubric` supply key points and scoring criteria. AI-graded text supports long multi-paragraph answers up to 100,000 characters, may attach multiple images by default, and can receive partial credit. Defaults are 1 raw point per question and `weightPercent: 100` (×100%, no conversion); pass a lower weight only when this exam's rules explicitly specify conversion.
 
 The start page offers two composing modes: **Upload banks** (the new default) accepts multiple question-bank files by picker or drag-and-drop, stores raw bytes in an authenticated per-Session directory under `$DSH_HOME/exam-uploads/<hash>/` (100 MiB per file and 50 files by default, with list/remove and persistent restoration), and combines an editable reusable master prompt, the uploaded-file paths and reading instructions, automatic exam-authoring rules, and optional reminder notes into a live final-prompt preview with copy support. **Write a prompt** sends exactly one custom prompt. The upper-right action defaults to **Back to chat**; its label, the in-chat **Back to exam** label, and the master prompt can be customized in a settings dialog (slider button or right-click) stored in browser `localStorage`.
 
@@ -296,4 +297,4 @@ Browser autosaves and submissions go through authenticated Host routes. A long-t
 
 On submit, the Host locks answers and images, auto-grades objective questions, marks answered AI-graded questions `pending`, persists a provisional result, injects an end-of-exam context with `agent.inject`, then wakes or continues AI with `agent.steer`. The notice directs AI to read pending items (full text, optional reference points and rubric, image paths) and call `exam_grade_answers` with `{questionNumber, earned, feedback}`. Each `earned` must be between 0 and that question's points and may be fractional; the Host validates it, stores feedback, recomputes raw and weighted totals and type statistics, and keeps the locked user response untouched. The page polls and switches from **Provisional / Awaiting AI** to the final score, partial-credit count, per-question feedback, reference answer and rubric automatically. Objective questions cannot be regraded and blank answers cannot receive AI points. A new round is refused while `pendingCount > 0`, then allowed after grading; AI may revise its own grade later. Saving answers, uploading/removing pictures and submitting remain user-only and are not exposed as tools.
 
-AI reads the authoritative answer sheet with `exam_query_answers`, checks round and grading status with `exam_get_status`, grades with `exam_grade_answers`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Exam data lives under `$DSH_HOME/exam-data`; question-bank uploads and answer images live separately under `$DSH_HOME/exam-uploads` and `$DSH_HOME/exam-answer-images`. The built-in Node suite has 33 tests (25 core + 8 host) covering deterministic and AI grading, partial credit, regrading, long answers, images, uploads, tools and routes; real-client jsdom interaction and headless Edge visual checks additionally cover the new UI. AI grading quality depends on the session model and its available image-reading tools; the plugin adds no OCR or semantic grader. Licensed under the OIHS 1.3 Limited Open-Source License; Commercial Use, Redistribution, and other rights not expressly granted require a written OIHS-UAL. See [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).
+AI reads the authoritative answer sheet with `exam_query_answers`, checks round and grading status with `exam_get_status`, grades with `exam_grade_answers`, and either reviews the round or calls `exam_generate` for a fresh paper while history is retained. Exam data lives under `$DSH_HOME/exam-data`; question-bank uploads and answer images live separately under `$DSH_HOME/exam-uploads` and `$DSH_HOME/exam-answer-images`. The built-in Node suite has 34 tests (26 core + 8 host) covering deterministic and AI grading, partial credit, regrading, long answers, images, uploads, tools, routes, and the 100% default weight with explicit overrides; real-client jsdom interaction and headless Edge visual checks additionally cover the new UI. AI grading quality depends on the session model and its available image-reading tools; the plugin adds no OCR or semantic grader. Licensed under the OIHS 1.3 Limited Open-Source License; Commercial Use, Redistribution, and other rights not expressly granted require a written OIHS-UAL. See [LICENSE](LICENSE) and [LICENSE.CN](LICENSE.CN).

@@ -47,7 +47,7 @@ export function toolDefinitions(exam) {
       'AI-graded text accepts optional answer/referenceAnswer as a reference and rubric as criteria, long multi-paragraph answers up to 100000 characters, and by default multiple answer images. ' +
       'Set allowImages:false only when an AI-graded question should not accept pictures. After submission, AI must grade answered AI text questions with exam_grade_answers and may award partial credit. ' +
       'Type keys may be any safe short label such as single, multiple, judgment, fill or a custom key; use mode to define how it is answered. ' +
-      'Default weight is 50 (raw score × 50%); default raw points are 1 unless the blueprint section or question supplies points. ' +
+      'Default weight is 100 (raw score × 100%, no conversion); send a lower weightPercent only when this exam\'s rules specify conversion. Default raw points are 1 unless the blueprint section or question supplies points. ' +
       'The model must read the user\'s question bank itself and pass real questions with verified answers; this tool does not read files. ' +
       'If blueprint is omitted the tool derives section counts from the questions, but when the user gave an explicit rule ALWAYS pass blueprint so the rule is enforced. ' +
       'After publication, tell the user in chat that the paper is ready on the exam page; never invent that the user has answered. ' +
@@ -63,7 +63,7 @@ export function toolDefinitions(exam) {
         },
         weightPercent: {
           type: 'number',
-          description: 'Final-score percentage applied to the raw score, 1–100. Default 50 means ×50%. Use the percentage from this exam\'s rules.',
+          description: 'Final-score percentage applied to the raw score, 1–100. Default 100 means no conversion (raw score equals final score). Send a lower value only when this exam\'s rules explicitly specify conversion.',
         },
         blueprint: {
           type: 'array',

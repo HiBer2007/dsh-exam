@@ -485,7 +485,7 @@ export function normalizePaper(input) {
     reject(`题型蓝图合计 ${expectedTotal} 题，但 questions 提交了 ${rawQuestions.length} 题`)
   }
 
-  let weightPercent = 50
+  let weightPercent = 100
   if (input.weightPercent !== undefined && input.weightPercent !== null) {
     const candidate = finiteNumber(input.weightPercent)
     if (candidate === undefined || candidate < 1 || candidate > 100) {
@@ -740,7 +740,7 @@ export function gradeRound(round) {
       }
     }
   }
-  const weightPercent = round.weightPercent ?? 50
+  const weightPercent = round.weightPercent ?? 100
   const rawMax = round.rawMax ?? roundTo(round.questions.reduce((sum, question) => sum + question.points, 0), 2)
   return {
     rawScore,

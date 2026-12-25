@@ -1291,3 +1291,35 @@ test('answer-image HTTP routes require auth, stream original bytes, enforce limi
   assert.equal(afterSubmit.statusCode, 200)
   assert.equal(afterSubmit.bytes.equals(TINY_PNG), true, 'submitted answer images stay available for AI review')
 })
+
+test('the default weight is 100% (no conversion), while an explicit lower weight still converts as configured', async (t) => {
+  const input = makePaper()
+  delete input.weightPercent
+  const paper = normalizePaper(input)
+  assert.equal(paper.weightPercent, 100)
+  assert.equal(paper.rawMax, 100)
+  assert.equal(paper.weightedMax, 100, 'omitting weightPercent keeps the full raw total')
+
+  const agent = new FakeAgent('default-weight', 'idle')
+  const { service } = setup(t, agent)
+  service.generate('default-weight', input)
+  const saved = service.recordAnswers('default-weight', 'r1', { q1: 'A' })
+  const outcome = await service.submit('default-weight', 'r1', saved.exam.active.answers, 'review')
+  assert.equal(outcome.exam.active.weightPercent, 100)
+  assert.equal(outcome.exam.active.result.weightedMax, 100)
+  assert.equal(outcome.exam.active.result.rawScore, 1)
+  assert.equal(outcome.exam.active.result.weightedScore, 1, 'one earned raw point equals one final point at 100%')
+  assert.match(buildSubmissionNotice(service.load('default-weight').rounds[0], outcome.exam.active.result), /折算后的最终成绩为 1\/100/)
+
+  const legacy = gradeRound({ questions: paper.questions, answers: { q1: 'A' }, rawMax: paper.rawMax })
+  assert.equal(legacy.weightPercent, 100)
+  assert.equal(legacy.weightedMax, 100)
+  assert.equal(legacy.weightedScore, 1)
+
+  const explicit = normalizePaper(makePaper())
+  assert.equal(explicit.weightPercent, 50, 'an explicitly supplied rule still overrides the default')
+  assert.equal(explicit.weightedMax, 50)
+  const nullWeight = normalizePaper({ ...input, weightPercent: null })
+  assert.equal(nullWeight.weightPercent, 100, 'null is treated as unspecified')
+  assert.throws(() => normalizePaper({ ...input, weightPercent: 0 }), /weightPercent 必须是 1–100/)
+})
