@@ -86,7 +86,7 @@ function hostContext() {
   return ctx
 }
 
-test('Host entry mounts one service, six exact routes, and the deferred listener', (t) => {
+test('Host entry mounts one service, seven exact routes, and the deferred listener', (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-host-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   assert.equal(host.name, 'dsh-exam')
@@ -95,7 +95,7 @@ test('Host entry mounts one service, six exact routes, and the deferred listener
   host.apply(ctx, { dataDir, uploadDir: path.join(dataDir, 'exam-uploads') })
   assert.ok(ctx.exam instanceof ExamService)
   assert.deepEqual([...ctx.routes.keys()].sort(), [
-    '/dsh-exam/answer-images', '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/state', '/dsh-exam/submit', '/dsh-exam/uploads',
+    '/dsh-exam/answer-images', '/dsh-exam/answers', '/dsh-exam/ask', '/dsh-exam/explain', '/dsh-exam/state', '/dsh-exam/submit', '/dsh-exam/uploads',
   ])
   for (const dispose of ctx.disposers) assert.equal(typeof dispose, 'function')
   const created = ctx.listeners.get('agent/created') ?? []
@@ -153,9 +153,9 @@ test('mounting a fresh service reconciles a pending wake for an already-live Age
   assert.equal(fresh.exam.load('sess-live').rounds[0].wakeMode, 'start')
 })
 
-test('toolDefinitions exposes exactly four model-facing exam tools, not user-only answer mutations', () => {
+test('toolDefinitions exposes exactly five model-facing exam tools, not user-only answer mutations', () => {
   const tools = preset.toolDefinitions({})
-  assert.deepEqual(tools.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers'])
+  assert.deepEqual(tools.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers', 'exam_add_explanations'])
   assert.equal(preset.name, 'dsh-exam-tools')
   assert.deepEqual(preset.inject, ['tools', 'exam'])
   for (const tool of tools) {
@@ -166,7 +166,7 @@ test('toolDefinitions exposes exactly four model-facing exam tools, not user-onl
     assert.equal(tool.output.schema.type, 'object')
     assert.equal(/submit|answer_save|record|upload_image|remove_image/.test(tool.name), false)
   }
-  const [generate, query, status, grade] = tools
+  const [generate, query, status, grade, explain] = tools
   assert.deepEqual(generate.parameters.required, ['questions'])
   assert.equal(generate.parameters.properties.questions.minItems, 1)
   assert.equal(generate.parameters.properties.questions.maxItems, 500)
@@ -194,10 +194,19 @@ test('toolDefinitions exposes exactly four model-facing exam tools, not user-onl
   assert.match(grade.description, /pending/)
   assert.match(grade.description, /partial credit/)
   assert.match(status.description, /pendingCount/)
+  assert.equal(grade.isConcurrencySafe, undefined)
+  assert.equal(explain.isConcurrencySafe, undefined)
+  assert.deepEqual(explain.parameters.required, ['explanations'])
+  assert.deepEqual(explain.parameters.properties.explanations.items.required, ['questionNumber', 'explanation'])
+  assert.equal(explain.parameters.properties.explanations.items.properties.explanation.maxLength, 16000)
+  assert.match(explain.description, /every wrong question/)
+  assert.match(explain.description, /explanationPending=true/)
+  assert.match(query.description, /explanationPending/)
+  assert.match(status.description, /explanationPendingCount/)
   assert.throws(() => preset.toolDefinitions(undefined), /exam service is unavailable/)
 })
 
-test('preset apply registers the four tools on its scoped tool registry', (t) => {
+test('preset apply registers the five tools on its scoped tool registry', (t) => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'dsh-exam-preset-'))
   t.after(() => rmSync(dataDir, { recursive: true, force: true }))
   const service = new ExamService(hostContext(), { dataDir })
@@ -208,8 +217,8 @@ test('preset apply registers the four tools on its scoped tool registry', (t) =>
     tools: { register(definition) { registered.push(definition); return () => {} } },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') disposers.push(dispose); return dispose },
   })
-  assert.deepEqual(registered.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers'])
-  assert.equal(disposers.length, 4)
+  assert.deepEqual(registered.map((tool) => tool.name), ['exam_generate', 'exam_query_answers', 'exam_get_status', 'exam_grade_answers', 'exam_add_explanations'])
+  assert.equal(disposers.length, 5)
 })
 
 test('the tool bodies drive the same service as the Host and render canonical output', async (t) => {
@@ -220,7 +229,7 @@ test('the tool bodies drive the same service as the Host and render canonical ou
   const service = ctx.exam
   const tools = preset.toolDefinitions(service)
   const exec = { agent: { session: { id: 's1' } } }
-  const [generate, query, status, grade] = tools
+  const [generate, query, status, grade, explain] = tools
 
   await assert.rejects(() => generate.execute(paper(), {}), /只能在 dsh-exam 模考会话内调用/)
   const generated = await generate.execute(paper(), exec)
@@ -267,6 +276,7 @@ test('the tool bodies drive the same service as the Host and render canonical ou
   assert.equal(statusAfter.rounds[0].notified, false, 'no live Agent in this tool test')
   assert.match(statusAfter.guidance, /已交卷/)
   await assert.rejects(() => grade.execute({ grades: [{ questionNumber: 1, earned: 1 }] }, exec), /只能批改 grading:"ai"/)
+  await assert.rejects(() => explain.execute({ explanations: [{ questionNumber: 1, explanation: '主动给答对题写解析' }] }, exec), /只能为 status 为 incorrect\/partial 的错题或 explanationPending/)
 })
 
 test('the model tools generate and grade an AI-graded long-text question end to end', async (t) => {
@@ -277,7 +287,7 @@ test('the model tools generate and grade an AI-graded long-text question end to 
   const service = ctx.exam
   const tools = preset.toolDefinitions(service)
   const exec = { agent: { session: { id: 'ai-tool-session' } } }
-  const [generate, query, status, grade] = tools
+  const [generate, query, status, grade, explain] = tools
   const aiPaper = {
     title: 'AI 长文本工具测试',
     weightPercent: 100,
@@ -301,6 +311,7 @@ test('the model tools generate and grade an AI-graded long-text question end to 
   const before = await status.execute({}, exec)
   assert.equal(before.rounds[0].gradingStatus, 'pending')
   assert.match(before.guidance, /exam_grade_answers/)
+  await assert.rejects(() => explain.execute({ explanations: [{ questionNumber: 1, explanation: '还在 pending，不能提前写解析' }] }, exec), /只能为 status 为 incorrect\/partial 的错题或 explanationPending/)
 
   const graded = await grade.execute({ grades: [{ questionNumber: 1, earned: 3.5, feedback: '观点明确，论证还可补充实例。' }] }, exec)
   assert.equal(graded.gradingStatus, 'complete')
@@ -314,6 +325,29 @@ test('the model tools generate and grade an AI-graded long-text question end to 
   assert.equal(after.items[0].earned, 3.5)
   assert.equal(after.items[0].feedback, '观点明确，论证还可补充实例。')
   assert.equal(after.score.gradingStatus, 'complete')
+  assert.equal(after.items[0].explanationPending, true, 'a wrong/partial AI-graded item is automatically queued for a targeted explanation')
+  const afterGradeStatus = await status.execute({}, exec)
+  assert.equal(afterGradeStatus.rounds[0].explanationPendingCount, 1)
+  assert.match(afterGradeStatus.guidance, /exam_add_explanations/)
+  const explanation = '你把“背景”和“内涵”写在一起，导致论证层次不清。建议先概括材料背景，再用自己的话界定核心概念，最后分点说明影响；这样每个观点都有对应依据。'
+  const saved = await explain.execute({ explanations: [{ questionNumber: 1, explanation }] }, exec)
+  assert.equal(saved.savedCount, 1)
+  assert.equal(saved.saved[0].questionNumber, 1)
+  assert.equal(saved.saved[0].source, 'wrong')
+  assert.deepEqual(saved.remainingRequestNumbers, [])
+  assert.match(explain.output.render({}, saved)[0].text, /解析已保存/)
+  assert.equal(saved.saved[0].characters, explanation.length)
+  const explained = await query.execute({}, exec)
+  assert.equal(explained.items[0].explanation, explanation)
+  assert.equal(explained.items[0].explanationSource, 'wrong')
+  assert.equal(explained.items[0].explanationPending, false)
+  const explainedStatus = await status.execute({}, exec)
+  assert.equal(explainedStatus.rounds[0].explanationCount, 1)
+  assert.equal(explainedStatus.rounds[0].explanationPendingCount, 0)
+  const revised = '更具体的思路：先指出材料中的关键事实，再解释概念并分开写背景、内涵、影响三个层次。你的第二段有论证，但需要补一个具体例子来支撑影响。'
+  const replacement = await explain.execute({ explanations: [{ questionNumber: 1, explanation: revised }] }, exec)
+  assert.equal(replacement.savedCount, 1)
+  assert.equal((await query.execute({}, exec)).items[0].explanation, revised, 'regenerating replaces the one explanation for that question')
   await assert.rejects(() => grade.execute({ grades: [{ questionNumber: 1, earned: 6 }] }, exec), /earned 必须是 0–5/)
 })
 

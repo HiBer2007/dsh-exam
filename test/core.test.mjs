@@ -1323,3 +1323,248 @@ test('the default weight is 100% (no conversion), while an explicit lower weight
   assert.equal(nullWeight.weightPercent, 100, 'null is treated as unspecified')
   assert.throws(() => normalizePaper({ ...input, weightPercent: 0 }), /weightPercent 必须是 1–100/)
 })
+
+test('targeted explanations: automatic wrong-item requests, validation, persistence, manual wake and retry delivery', async (t) => {
+  const agent = new FakeAgent('explain-objective', 'idle')
+  const { service, ctx } = setup(t, agent)
+  ctx.connection = { requestRejection: (req) => req.headers['x-test-auth'] === 'owner' ? undefined : 401 }
+  const auth = { 'x-test-auth': 'owner' }
+  const paper = {
+    title: '逐题解析测试',
+    weightPercent: 100,
+    blueprint: [
+      { type: 'single', mode: 'single', count: 1, points: 2 },
+      { type: 'judge', mode: 'boolean', count: 1, points: 1 },
+      { type: 'multi', mode: 'multiple', count: 1, points: 2 },
+      { type: 'exact', mode: 'text', count: 2, points: 2 },
+    ],
+    questions: [
+      { type: 'single', stem: '单选：选甲', options: ['甲', '乙'], answer: 'A' },
+      { type: 'judge', stem: '判断：此陈述正确', answer: 'Y' },
+      { type: 'multi', stem: '多选：选择甲乙', options: ['甲', '乙', '丙'], answer: 'AB' },
+      { type: 'exact', stem: '固定填空一', answer: '填四' },
+      { type: 'exact', stem: '固定填空二', answer: '填五' },
+    ],
+  }
+  service.generate('explain-objective', paper)
+  service.recordAnswers('explain-objective', 'r1', { q1: 'A', q2: 'N', q3: 'A', q4: '填四' })
+  const submitted = await service.submit('explain-objective', 'r1', undefined, 'review')
+  assert.equal(submitted.woken, true)
+  let stored = service.load('explain-objective').rounds[0]
+  assert.deepEqual(Object.keys(stored.explanationRequests).sort(), ['q2', 'q3'], 'only wrong answered objective items are auto-requested; correct and blank items are not')
+  assert.equal(stored.explanationRequests.q2.source, 'wrong')
+  assert.equal(stored.explanationRequests.q2.notified, true)
+  assert.deepEqual(stored.explanations, {})
+  const pub = service.publicState('explain-objective').active
+  assert.deepEqual(Object.keys(pub.explanationRequests).sort(), ['q2', 'q3'])
+  assert.equal(pub.explanationRequests.q2.notified, undefined, 'internal delivery receipt is not exposed to the page')
+  for (const number of [2, 3]) {
+    assert.equal(service.queryAnswers('explain-objective', { questionNumbers: [number] }).items[0].explanationPending, true)
+  }
+  const q1 = service.queryAnswers('explain-objective', { questionNumbers: [1] }).items[0]
+  const q5 = service.queryAnswers('explain-objective', { questionNumbers: [5] }).items[0]
+  assert.equal(q1.explanationPending, false)
+  assert.equal(q5.explanationPending, false)
+  const report = service.queryAnswers('explain-objective')
+  assert.match(report.notes.join('\n'), /exam_add_explanations/)
+  assert.match(report.notes.join('\n'), /explanationPending=true/)
+  const notice = buildSubmissionNotice(stored, stored.result)
+  assert.match(notice, /exam_add_explanations/)
+  assert.match(notice, /incorrect 或 partial/)
+  assert.match(agent.events.at(-1).message.content[0].text, /exam_add_explanations/)
+  assert.match(agent.events.at(-1).message.content[0].text, /explanationPending=true/)
+  let status = service.getStatus('explain-objective')
+  assert.equal(status.rounds[0].explanationPendingCount, 2)
+  assert.equal(status.rounds[0].explanationCount, 0)
+  assert.match(status.guidance, /第 2、3 题/)
+  assert.match(status.guidance, /exam_add_explanations/)
+
+  // Unknown, correct-without-request, blank, pending and malformed inputs never partially write.
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 1, explanation: '主动给正确题写解析' }] }), (error) => error.code === 'EXAM_EXPLANATION_NOT_REQUESTED')
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 5, explanation: '主动给未答题写解析' }] }), (error) => error.code === 'EXAM_EXPLANATION_NOT_REQUESTED')
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 2, explanation: '有效但同批有非法项' }, { questionNumber: 1, explanation: '未请求的正确题' }] }), (error) => error.code === 'EXAM_EXPLANATION_NOT_REQUESTED')
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 2, explanation: '   \n  ' }] }), /explanation 不能为空/)
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 2, explanation: '超'.repeat(16001) }] }), /不能超过 16000 字符/)
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 2, explanation: 'a' }, { questionNumber: 2, explanation: 'b' }] }), /重复提交/)
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [] }), /explanations 必须是/)
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 99, explanation: 'x' }] }), /questionNumber/)
+  assert.throws(() => service.addExplanations('explain-objective', { explanations: [{ questionNumber: 2, explanation: 3 }] }), /explanation 必须是字符串/)
+  stored = service.load('explain-objective').rounds[0]
+  assert.deepEqual(stored.explanations, {}, 'a rejected batch is atomic')
+  assert.deepEqual(Object.keys(stored.explanationRequests).sort(), ['q2', 'q3'])
+
+  const explainTwo = '你把正确判断记反了：题干说“此陈述正确”，所以应选 Y（正确），而不是 N（错误）。做题时先把陈述改写成“如果……那么……”再判断，可以避免把“是否正确”误解成“是否错误”。'
+  const firstSave = service.addExplanations('explain-objective', { roundId: 'r1', explanations: [{ questionNumber: 2, explanation: `  ${explainTwo}\r\n\r\n第二段：先圈出题干中的“正确”。  ` }] })
+  assert.equal(firstSave.savedCount, 1)
+  assert.equal(firstSave.saved[0].source, 'wrong')
+  assert.deepEqual(firstSave.remainingRequestNumbers, [3])
+  assert.match(firstSave.message, /仍有 1 道题/)
+  let active = service.load('explain-objective').rounds[0]
+  assert.equal(active.explanations.q2.text, explainTwo + '\n\n第二段：先圈出题干中的“正确”。', 'CRLF and outer whitespace are normalized while paragraphs are preserved')
+  assert.equal(active.explanations.q2.updatedAt, firstSave.saved[0].updatedAt)
+  assert.equal(active.explanationRequests.q2, undefined)
+  assert.equal(active.explanationRequests.q3 !== undefined, true)
+  let q2 = service.queryAnswers('explain-objective', { questionNumbers: [2] }).items[0]
+  assert.equal(q2.explanation, active.explanations.q2.text)
+  assert.equal(q2.explanationSource, 'wrong')
+  assert.equal(q2.explanationPending, false)
+  assert.equal(service.getStatus('explain-objective').rounds[0].explanationPendingCount, 1)
+  assert.match(service.getStatus('explain-objective').guidance, /第 3 题/)
+
+  const explainThree = '你把多选题当成了单选：正确答案是 AB。甲的表述正确，乙也正确；多选必须把两个正确选项都选上，少选不得分。建议用逐项排除法，先判断每个选项本身对不对，再确定是否有多个正确项。'
+  const secondSave = service.addExplanations('explain-objective', { explanations: [{ questionNumber: 3, explanation: explainThree }] })
+  assert.equal(secondSave.savedCount, 1)
+  assert.deepEqual(secondSave.remainingRequestNumbers, [])
+  assert.match(secondSave.message, /解析已保存/)
+  status = service.getStatus('explain-objective')
+  assert.equal(status.rounds[0].explanationCount, 2)
+  assert.equal(status.rounds[0].explanationPendingCount, 0)
+  assert.match(status.guidance, /已交卷/)
+  assert.equal(service.queryAnswers('explain-objective', { questionNumbers: [3] }).items[0].explanation, explainThree)
+
+  const revised = '多选题 AB 正确，但你只选了 A，属于少选。每个选项都要独立判断：甲、乙均符合题意，丙不符合，所以应同时选 A、B。以后可以用“逐项判断再合并”的方法。'
+  const revisedSave = service.addExplanations('explain-objective', { explanations: [{ questionNumber: 3, explanation: revised }] })
+  assert.equal(revisedSave.savedCount, 1)
+  active = service.load('explain-objective').rounds[0]
+  assert.equal(active.explanations.q3.text, revised)
+  assert.equal(Object.keys(active.explanations).length, 2, 'one question keeps exactly one explanation')
+
+  // Cookie-only manual request for a correct question. The Agent is running from the initial wake, so it is steered in place.
+  const denied = new FakeResponse()
+  await service.handleExplain(request('POST', '/dsh-exam/explain', { sessionId: 'explain-objective', roundId: 'r1', questionNumber: 1 }), denied)
+  assert.equal(denied.statusCode, 401)
+  const wrongMethod = new FakeResponse()
+  await service.handleExplain(request('GET', '/dsh-exam/explain', undefined, auth), wrongMethod)
+  assert.equal(wrongMethod.statusCode, 405)
+  const beforeManual = agent.events.length
+  const manualResponse = new FakeResponse()
+  await service.handleExplain(request('POST', '/dsh-exam/explain', { sessionId: 'explain-objective', roundId: 'r1', questionNumber: 1 }, auth), manualResponse)
+  assert.equal(manualResponse.statusCode, 200)
+  assert.equal(manualResponse.json.requested, true)
+  assert.equal(manualResponse.json.woken, true)
+  assert.equal(manualResponse.json.wakeMode, 'steer')
+  assert.equal(manualResponse.json.exam.active.explanationRequests.q1.source, 'manual')
+  assert.equal(agent.events.length, beforeManual + 1)
+  const manualEvent = agent.events.at(-1)
+  assert.equal(manualEvent.method, 'steer')
+  assert.equal(manualEvent.message.source.event, 'explanation-requested')
+  assert.deepEqual(manualEvent.message.source.questionNumbers, [1])
+  assert.match(manualEvent.message.content[0].text, /用户请求生成针对性解析/)
+  assert.match(manualEvent.message.content[0].text, /第 1 题/)
+  assert.match(manualEvent.message.content[0].text, /exam_add_explanations/)
+  assert.equal(service.load('explain-objective').rounds[0].explanationRequests.q1.notified, true)
+  assert.equal(service.requestExplanation('explain-objective', 'r1', 1).alreadyRequested, true)
+  assert.equal(agent.events.length, beforeManual + 1, 'repeating a pending request does not duplicate the steer')
+  const manualText = '甲的说法正确，因此选 A。乙偏离了题意，不选。可以先把关键词代入题干逐项验证，再确认最后只有一个选项符合。'
+  const manualSave = service.addExplanations('explain-objective', { explanations: [{ questionNumber: 1, explanation: manualText }] })
+  assert.equal(manualSave.saved[0].source, 'manual')
+  assert.equal(service.load('explain-objective').rounds[0].explanationRequests.q1, undefined)
+  const already = service.requestExplanation('explain-objective', 'r1', 1)
+  assert.equal(already.alreadyExplained, true)
+  assert.equal(already.requested, false)
+
+  // Offline manual request persists and is delivered exactly once when the Agent comes back.
+  ctx.live.agent = undefined
+  const offlineRequest = service.requestExplanation('explain-objective', 'r1', 5)
+  assert.equal(offlineRequest.requested, true)
+  assert.equal(offlineRequest.woken, false)
+  assert.equal(offlineRequest.wakeMode, 'deferred')
+  stored = service.load('explain-objective').rounds[0]
+  assert.equal(stored.explanationRequests.q5.source, 'manual')
+  assert.equal(stored.explanationRequests.q5.notified, false)
+  ctx.live.agent = agent
+  const beforeResume = agent.events.length
+  service.notifyPending(agent)
+  assert.equal(agent.events.length, beforeResume + 1, 'resume dispatches the queued manual request')
+  assert.deepEqual(agent.events.at(-1).message.source.questionNumbers, [5])
+  assert.equal(service.load('explain-objective').rounds[0].explanationRequests.q5.notified, true)
+  service.notifyPending(agent)
+  assert.equal(agent.events.length, beforeResume + 1, 'already delivered requests are not re-sent')
+  const blankRequested = service.addExplanations('explain-objective', { explanations: [{ questionNumber: 5, explanation: '这题考查第二个固定答案“填五”。你当时没有填写；可以先抓题干关键词，再回忆对应知识点。即使不会，也应先写下已知的相关步骤，便于获得过程反馈。' }] })
+  assert.equal(blankRequested.saved[0].source, 'manual', 'a blank question explicitly requested by the user is allowed')
+  assert.equal(service.getStatus('explain-objective').rounds[0].explanationPendingCount, 0)
+
+  const reloaded = new ExamService(ctx, { dataDir: path.dirname(service.fileFor('explain-objective')) })
+  const persisted = reloaded.publicState('explain-objective').active
+  assert.equal(persisted.explanations.q1.text, manualText)
+  assert.equal(persisted.explanations.q5.text, '这题考查第二个固定答案“填五”。你当时没有填写；可以先抓题干关键词，再回忆对应知识点。即使不会，也应先写下已知的相关步骤，便于获得过程反馈。')
+  assert.deepEqual(persisted.explanationRequests, {})
+})
+
+test('AI-graded wrong answers request explanations after grading; regrading correct removes only automatic explanations', async (t) => {
+  const agent = new FakeAgent('explain-ai', 'idle')
+  const { service } = setup(t, agent)
+  service.generate('explain-ai', aiPaper())
+  service.recordAnswers('explain-ai', 'r1', {
+    q1: 'A', q2: '我对这一学派的理解是重视兼爱。', q3: '结论正确，并结合材料说明了两点依据。', q4: 'Hello World',
+  })
+  await service.submit('explain-ai', 'r1', undefined, 'review')
+  let active = service.load('explain-ai').rounds[0]
+  assert.deepEqual(active.explanationRequests, {}, 'pending AI-graded items are not yet known to be wrong')
+  assert.throws(() => service.requestExplanation('explain-ai', 'r1', 2), (error) => error.code === 'EXAM_EXPLANATION_AFTER_GRADING')
+  assert.throws(() => service.addExplanations('explain-ai', { explanations: [{ questionNumber: 2, explanation: '还在批改时抢写解析' }] }), (error) => error.code === 'EXAM_EXPLANATION_NOT_REQUESTED')
+
+  const graded = service.gradeAnswers('explain-ai', { grades: [{ questionNumber: 2, earned: 0, feedback: '未答出核心内容。' }, { questionNumber: 3, earned: 10, feedback: '论证完整。' }] })
+  assert.equal(graded.gradingStatus, 'complete')
+  active = service.load('explain-ai').rounds[0]
+  assert.deepEqual(Object.keys(active.explanationRequests), ['q2'], 'only the AI item graded wrong is queued; the correct AI item is not')
+  assert.equal(active.explanationRequests.q2.source, 'wrong')
+  let status = service.getStatus('explain-ai')
+  assert.equal(status.rounds[0].explanationPendingCount, 1)
+  assert.match(status.guidance, /第 2 题/)
+  assert.match(status.guidance, /exam_add_explanations/)
+  const stats = service.queryAnswers('explain-ai', { questionNumbers: [2, 3] }).items
+  assert.equal(stats[0].explanationPending, true)
+  assert.equal(stats[1].explanationPending, false)
+  const autoText = '你只写了“重视兼爱”，没有说明兼爱非攻所属的墨家学派，也没有结合材料解释兼相爱、交相利与反对不义战争的关系。建议按“学派—主张—材料依据—现实意义”四步展开：先点明墨家，再说兼爱非攻，接着引用材料中的具体观点，最后谈对和平互利的启示。'
+  const saved = service.addExplanations('explain-ai', { explanations: [{ questionNumber: 2, explanation: autoText }] })
+  assert.equal(saved.saved[0].source, 'wrong')
+  assert.deepEqual(saved.remainingRequestNumbers, [])
+  assert.equal(service.getStatus('explain-ai').rounds[0].explanationPendingCount, 0)
+
+  // Still wrong after a partial-credit revision: keep the targeted explanation and do not re-request it.
+  service.gradeAnswers('explain-ai', { grades: [{ questionNumber: 2, earned: 4, feedback: '能答出学派，理由不足。' }] })
+  active = service.load('explain-ai').rounds[0]
+  assert.equal(active.result.items.q2.status, 'partial')
+  assert.equal(active.explanations.q2.text, autoText)
+  assert.deepEqual(active.explanationRequests, {})
+
+  // Regraded to full credit: remove the automatic explanation that was only requested because it was wrong.
+  service.gradeAnswers('explain-ai', { grades: [{ questionNumber: 2, earned: 10, feedback: '复核后认定表达等价，给满分。' }] })
+  active = service.load('explain-ai').rounds[0]
+  assert.equal(active.result.items.q2.status, 'correct')
+  assert.equal(active.explanations.q2, undefined)
+  assert.deepEqual(active.explanationRequests, {})
+  assert.equal(service.publicState('explain-ai').active.explanations.q2, undefined)
+
+  // Regraded wrong again: queue a fresh automatic request and allow a new explanation.
+  service.gradeAnswers('explain-ai', { grades: [{ questionNumber: 2, earned: 0, feedback: '更正：没有命中关键学派。' }] })
+  active = service.load('explain-ai').rounds[0]
+  assert.equal(active.explanationRequests.q2.source, 'wrong')
+  const freshText = '这次扣分的关键是没有指明墨家学派。即使提到兼爱，也要把主张放回墨家“兼相爱、交相利”的语境，并用材料中的反战观点作依据。建议答题时先写结论再解释理由。'
+  service.addExplanations('explain-ai', { explanations: [{ questionNumber: 2, explanation: freshText }] })
+  assert.equal(service.queryAnswers('explain-ai', { questionNumbers: [2] }).items[0].explanation, freshText)
+
+  // User explicitly requests a correct AI item. Its manual explanation survives later regrading.
+  agent.status = 'idle'
+  const manual = service.requestExplanation('explain-ai', 'r1', 3)
+  assert.equal(manual.requested, true)
+  assert.equal(manual.woken, true)
+  assert.equal(manual.wakeMode, 'start')
+  assert.equal(service.publicState('explain-ai').active.explanationRequests.q3.source, 'manual')
+  assert.equal(agent.events.at(-1).message.source.event, 'explanation-requested')
+  assert.deepEqual(agent.events.at(-1).message.source.questionNumbers, [3])
+  const manualText = '你的结论与材料对应得很好。可以进一步把“结论—依据—现实意义”分成三段，并在每段开头写主题句，使阅卷者更快找到得分点。这道题即使答对，也值得总结这种结构化的表达方式。'
+  const manualSaved = service.addExplanations('explain-ai', { explanations: [{ questionNumber: 3, explanation: manualText }] })
+  assert.equal(manualSaved.saved[0].source, 'manual')
+  service.gradeAnswers('explain-ai', { grades: [{ questionNumber: 3, earned: 2, feedback: '复核后认定论证未结合材料，调整分数。' }] })
+  active = service.load('explain-ai').rounds[0]
+  assert.equal(active.result.items.q3.status, 'partial')
+  assert.equal(active.explanations.q3.text, manualText, 'a user-requested explanation is not deleted by an automatic wrong/correct sync')
+  assert.equal(active.explanations.q3.source, 'manual')
+  assert.deepEqual(active.explanationRequests, {})
+  status = service.getStatus('explain-ai')
+  assert.equal(status.rounds[0].explanationCount, 2)
+  assert.equal(status.rounds[0].explanationPendingCount, 0)
+  assert.doesNotMatch(status.guidance, /exam_add_explanations/)
+})

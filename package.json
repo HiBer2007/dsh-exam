@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-exam",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "dsh-exam: an independent exam Agent preset with fixed-answer or AI-graded fill/long-text questions, multi-image answers, partial credit and feedback, a question-bank upload wizard, live prompt preview, customizable return buttons, dynamic exam generation, answer-sheet queries, and submission wake-ups.",
+  "description": "dsh-exam: an independent exam Agent preset with fixed-answer or AI-graded fill/long-text questions, multi-image answers, partial credit and feedback, per-question targeted AI explanations for wrong items with on-demand explanations for correct ones, a question-bank upload wizard, live prompt preview, customizable return buttons, dynamic exam generation, answer-sheet queries, and submission wake-ups.",
   "license": "LicenseRef-OIHS-1.3",
   "repository": {
     "type": "git",

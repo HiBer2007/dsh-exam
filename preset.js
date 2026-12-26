@@ -4,11 +4,11 @@
 /**
  * dsh-exam — Agent-preset tools.
  *
- * Mounted only by the `exam` preset declared in cordis.patch.yml. The four
+ * Mounted only by the `exam` preset declared in cordis.patch.yml. The five
  * tools cover generating a paper, reading its status, inspecting the user's
- * answer sheet, and recording AI grades for subjective text questions after
- * submission. Saving and submitting answers belong to the person in the
- * authenticated exam page and are deliberately not model-callable.
+ * answer sheet, recording AI grades for subjective text questions, and saving
+ * targeted per-question explanations after submission. Saving and submitting
+ * answers belong to the person in the authenticated exam page.
  */
 
 export const name = 'dsh-exam-tools'
@@ -31,7 +31,7 @@ function renderJson(value) {
 
 /**
  * @param exam - the Host `exam` service.
- * @returns the four model-facing tool definitions.
+ * @returns the five model-facing tool definitions.
  */
 export function toolDefinitions(exam) {
   if (exam === undefined || exam === null) throw new Error('dsh-exam: the exam service is unavailable')
@@ -139,6 +139,7 @@ export function toolDefinitions(exam) {
       'After the user submits on the exam page this returns raw and weighted score, counts, type breakdown, blueprint details, and per-question answers. ' +
       'Auto-graded items include correctAnswer. AI-graded text items (grading:"ai") include userAnswer, optional referenceAnswer/rubric, images with local Host paths, status pending/correct/partial/incorrect/blank, earned and feedback. ' +
       'Status pending means AI grading is required via exam_grade_answers; the returned score is provisional until pendingCount is 0. ' +
+      'Each submitted item also reports explanationPending and any saved explanation. explanationPending=true identifies wrong/partial items needing a targeted explanation or questions the user explicitly asked to explain; save those with exam_add_explanations. ' +
       'Pending items are not returned by onlyIncorrect. ' +
       'Before submission it returns only saved answers and progress, without correct answers. ' +
       'Answers are supplied by the exam page only; this tool cannot save or change them.',
@@ -170,7 +171,7 @@ export function toolDefinitions(exam) {
     name: 'exam_get_status',
     description:
       'Read dsh-exam round history for this Session: active round, whether it is awaiting answers or submitted, ' +
-      'notified flag, scores, pendingCount/gradingStatus and per-type blueprint. If pendingCount > 0, grade those questions first. Use it to decide whether to grade, review the current sheet, or generate a new round.',
+      'notified flag, scores, pendingCount/gradingStatus, explanationPendingCount, and per-type blueprint. If pendingCount > 0, grade those questions first; if explanationPendingCount > 0 after grading, call exam_query_answers and save targeted explanations with exam_add_explanations. Use it to decide whether to grade, explain, review the current sheet, or generate a new round.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -193,7 +194,7 @@ export function toolDefinitions(exam) {
       'First inspect pending questions with exam_query_answers; read the full multi-paragraph userAnswer, optional referenceAnswer and rubric, and inspect every images path with an available image/file tool before judging. ' +
       'Award earned between 0 and that question\'s points, including partial credit; include specific constructive feedback explaining the score. ' +
       'This tool persists scores and feedback, recomputes raw/weighted totals and updates the exam page. Only AI-graded text questions can be graded; never regrade objective items, invent answers, or award points to blank questions. ' +
-      'You may call again to grade remaining pending questions or revise your own AI grade. When pendingCount reaches 0 the round is fully graded and a new round may be generated if requested.',
+      'You may call again to grade remaining pending questions or revise your own AI grade. When pendingCount reaches 0 the round is fully graded. Newly wrong/partial AI items become pending explanation requests; call exam_query_answers to refresh statuses and use exam_add_explanations for every wrong/partial item (and any user-requested explanationPending item) before finishing the review or generating a new round.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -227,7 +228,48 @@ export function toolDefinitions(exam) {
     },
   }
 
-  return [generate, query, status, grade]
+  const explain = {
+    name: 'exam_add_explanations',
+    description:
+      'Save one targeted per-question explanation for the review area after the user has submitted. ' +
+      'You MUST use this for every wrong question (status "incorrect" or "partial") when reviewing/grading, and for every item with explanationPending=true, which includes correct or blank questions the user explicitly asked to explain from the page button. ' +
+      'First call exam_query_answers for the stems, user text/image answers, correctAnswer or referenceAnswer/rubric; inspect images with available tools. ' +
+      'Write an explanation specific to this question and this user\'s answer: why the answer is wrong or right, the reasoning for the correct approach, key distinctions, and how to avoid the mistake. Do not merely repeat the answer key or generic advice. Preserve readable paragraphs/newlines. ' +
+      'Only submitted rounds can receive explanations. Questions that are neither wrong/partial nor user-requested are rejected. Existing saved explanations are replaced when you submit a revision; each question has at most one explanation. ' +
+      'The page shows a spinner while a request exists and replaces it with your saved explanation automatically, with no need to re-submit the exam.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['explanations'],
+      properties: {
+        roundId: { type: 'string', description: 'Submitted round id such as "r1". Omit for the current round.' },
+        explanations: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 500,
+          description: 'Explanations to save. Each questionNumber may appear once per call; batch every wrong/requested question where practical.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['questionNumber', 'explanation'],
+            properties: {
+              questionNumber: { type: 'integer', minimum: 1, maximum: 500, description: '1-based number of a wrong/partial question or an explanationPending question in the submitted round.' },
+              explanation: { type: 'string', minLength: 1, maxLength: 16000, description: 'One targeted explanation displayed beneath that question in review. Explain why and how, not just the final answer; paragraphs and newlines are preserved.' },
+            },
+          },
+        },
+      },
+    },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: `${value.message}\n${JSON.stringify(value, null, 2)}` }],
+    },
+    async execute(args, exec) {
+      return exam.addExplanations(sessionOf(exec), args ?? {})
+    },
+  }
+
+  return [generate, query, status, grade, explain]
 }
 
 /**

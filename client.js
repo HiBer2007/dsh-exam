@@ -145,6 +145,11 @@ window.__ModuleLoader__.load({
       'review.noFixedAnswer': '无固定标准答案，按要点给分',
       'review.earned': '得分 ',
       'review.saveHint': '本轮答卷已锁定并归档。',
+      'review.explanationTitle': 'AI 针对性解析',
+      'review.explanationGenerating': 'AI 正在生成这道题的针对性解析…',
+      'review.explanationGenerate': '让 AI 生成解析',
+      'review.explanationIdleHint': '这道题暂无解析，需要时可点击生成。',
+      'review.explanationError': '解析请求失败：',
       'result.badge': '本轮已交卷',
       'result.thanks': '交卷成功，辛苦了',
       'result.final': '最终成绩',
@@ -356,6 +361,11 @@ window.__ModuleLoader__.load({
       'review.noFixedAnswer': 'No single fixed answer; scored by key points',
       'review.earned': 'Score ',
       'review.saveHint': 'This round is locked and archived.',
+      'review.explanationTitle': 'AI targeted explanation',
+      'review.explanationGenerating': 'AI is generating a targeted explanation for this question…',
+      'review.explanationGenerate': 'Generate explanation with AI',
+      'review.explanationIdleHint': 'No explanation for this question yet. Generate one when needed.',
+      'review.explanationError': 'Explanation request failed: ',
       'result.badge': 'Submitted',
       'result.thanks': 'Submitted — nice work',
       'result.final': 'Final score',
@@ -637,6 +647,19 @@ window.__ModuleLoader__.load({
       'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,var(--dsw-alias-bg-layer-1));font-size:13px;line-height:1.75;color:var(--dsw-alias-label-primary)}',
       '.dshx_reviewVerdict[data-kind="partial"]{color:var(--dsw-alias-state-warn-primary)}',
       '.dshx_reviewVerdict[data-kind="pending"]{color:var(--dsw-alias-brand-primary)}',
+      '.dshx_explanation{display:flex;flex-direction:column;gap:8px;min-width:0;padding:13px 15px;border-radius:13px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 32%,var(--dsw-alias-border-l2));',
+      'background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,var(--dsw-alias-bg-layer-1))}',
+      '.dshx_explanationHead{display:flex;align-items:center;gap:8px;min-width:0}',
+      '.dshx_explanationHead .dshx_icon{flex:none;color:var(--dsw-alias-brand-primary)}',
+      '.dshx_explanationTitle{font-size:13px;line-height:20px;font-weight:650;color:var(--dsw-alias-brand-primary)}',
+      '.dshx_explanationBody{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;line-height:1.85;color:var(--dsw-alias-label-primary)}',
+      '.dshx_explanation[data-state="pending"]{border-style:dashed;border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1))}',
+      '.dshx_explanation[data-state="pending"] .dshx_explanationTitle{color:var(--dsw-alias-label-secondary);font-weight:550}',
+      '.dshx_explanation[data-state="pending"] .dshx_spinnerSmall{width:18px;height:18px;border-width:2.5px;color:var(--dsw-alias-brand-primary)}',
+      '.dshx_explanation[data-state="idle"]{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:10px 12px;border-style:dashed;border-color:var(--dsw-alias-border-l2);background:transparent}',
+      '.dshx_explanationIdleText{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}',
+      '.dshx_explanation .dshx_btn{min-height:32px;padding:5px 11px;font-size:12px}',
+      '.dshx_explanationError{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}',
       '.dshx_optMark{flex:none;font-size:11px;line-height:18px;font-weight:600;padding:2px 7px;border-radius:999px;margin-top:3px;white-space:nowrap}',
       '.dshx_opt[data-result="correct"]{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 58%,var(--dsw-alias-border-l2));',
       'background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 10%,var(--dsw-alias-bg-layer-1))}',
@@ -1393,10 +1416,50 @@ window.__ModuleLoader__.load({
           : null)
     }
 
+    /**
+     * The single targeted explanation slot beneath one question. Wrong items
+     * get an automatic pending request at submit; other items can be requested
+     * on demand. The spinner replaces the slot until AI saves the explanation.
+     */
+    function ExplanationBlock({ t, explanation, request, status, busy, error, onRequest }) {
+      const ready = explanation !== undefined && explanation !== null && typeof explanation.text === 'string'
+      const pending = !ready && (request !== undefined || busy)
+      if (!ready && !pending && status === 'pending') return null
+      if (ready) {
+        return h('section', {
+          className: 'dshx_explanation', 'data-state': 'ready', 'data-source': explanation.source === 'wrong' ? 'wrong' : 'manual',
+          'data-testid': 'exam-explanation', 'aria-label': t('review.explanationTitle'),
+        },
+        h('div', { className: 'dshx_explanationHead' },
+          h(Icon, { name: 'spark', size: 16 }),
+          h('span', { className: 'dshx_explanationTitle' }, t('review.explanationTitle'))),
+        h('pre', { className: 'dshx_explanationBody', 'data-testid': 'exam-explanation-text' }, explanation.text))
+      }
+      if (pending) {
+        return h('section', {
+          className: 'dshx_explanation', 'data-state': 'pending', 'data-source': request?.source === 'wrong' ? 'wrong' : 'manual',
+          role: 'status', 'aria-live': 'polite', 'data-testid': 'exam-explanation',
+        },
+        h('div', { className: 'dshx_explanationHead' },
+          h('span', { className: 'dshx_spinnerSmall', 'data-testid': 'exam-explanation-loading', role: 'img', 'aria-label': t('review.explanationGenerating') }),
+          h('span', { className: 'dshx_explanationTitle' }, t('review.explanationGenerating'))))
+      }
+      return h('section', { className: 'dshx_explanation', 'data-state': 'idle', 'data-testid': 'exam-explanation' },
+        h('span', { className: 'dshx_explanationIdleText' }, t('review.explanationIdleHint')),
+        h('button', {
+          type: 'button', className: 'dshx_btn', 'data-kind': 'accent', 'data-testid': 'exam-explanation-generate',
+          onClick: onRequest,
+        }, h(Icon, { name: 'spark', size: 14 }), t('review.explanationGenerate')),
+        error !== null && error !== undefined && error !== ''
+          ? h('p', { className: 'dshx_explanationError', role: 'alert', 'data-testid': 'exam-explanation-error' }, error)
+          : null)
+    }
+
     /** Current question with answering or review presentation for any blueprint mode. */
     function QuestionCard({
       t, sessionId, round, question, answers, number, onChoose, onText, onClear, onPrev, onNext,
       imageBusy, imageError, onAddImages, onRemoveImage, maxAnswerImageBytes, maxAnswerImages,
+      explanation, explanationRequest, explanationBusy, explanationError, onRequestExplanation,
     }) {
       const review = round.status === 'submitted'
       const mode = questionMode(question)
@@ -1540,6 +1603,15 @@ window.__ModuleLoader__.load({
         h('p', { className: 'dshx_qhint' }, hint),
         answerBody,
         reviewBlock,
+        review ? h(ExplanationBlock, {
+          t,
+          explanation,
+          request: explanationRequest,
+          status: reviewItem?.status ?? 'blank',
+          busy: explanationBusy,
+          error: explanationError,
+          onRequest: onRequestExplanation,
+        }) : null,
         h('div', { className: 'dshx_nav' },
           h('button', { type: 'button', className: 'dshx_btn', onClick: onPrev, disabled: number <= 1, 'data-testid': 'exam-prev' },
             h(Icon, { name: 'arrowLeft', size: 15 }), t('exam.prev')),
@@ -1827,6 +1899,9 @@ window.__ModuleLoader__.load({
       const [submitError, setSubmitError] = React.useState('')
       const [imageBusyCount, setImageBusyCount] = React.useState(0)
       const [imageError, setImageError] = React.useState({ questionId: '', message: '' })
+      const [explanationBusyIds, setExplanationBusyIds] = React.useState([])
+      const [explanationError, setExplanationError] = React.useState({ questionId: '', message: '' })
+      const explanationBusyRef = React.useRef(new Set())
       const [newRoundPending, setNewRoundPending] = React.useState(false)
       const [newRoundError, setNewRoundError] = React.useState('')
       const lastRoundRef = React.useRef(null)
@@ -1857,6 +1932,7 @@ window.__ModuleLoader__.load({
           setSaveError('')
           setSaveState('idle')
           setImageError({ questionId: '', message: '' })
+          setExplanationError({ questionId: '', message: '' })
           if (active?.status === 'ready') setDraft({ roundId: active.id, answers: { ...active.answers } })
           else setDraft({ roundId: null, answers: {} })
         }
@@ -2130,6 +2206,35 @@ window.__ModuleLoader__.load({
         }
       }, [active?.id, active?.status, commitExam, maxAnswerImageBytes, sessionId, t])
 
+      const requestExplanation = React.useCallback(async (question) => {
+        if (active === null || active.status !== 'submitted' || question === undefined) return
+        if (active.explanations?.[question.id] !== undefined) return
+        if (explanationBusyRef.current.has(question.id)) return
+        explanationBusyRef.current.add(question.id)
+        setExplanationBusyIds(Array.from(explanationBusyRef.current))
+        setExplanationError({ questionId: '', message: '' })
+        try {
+          const response = await fetch('/dsh-exam/explain', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, roundId: active.id, questionNumber: question.number }),
+          })
+          let data = null
+          try { data = await response.json() } catch { /* handled below */ }
+          if (!response.ok || data === null || data.ok !== true) throw new Error(data?.error || ('HTTP ' + response.status))
+          commitExam(data.exam)
+        } catch (cause) {
+          setExplanationError({
+            questionId: question.id,
+            message: t('review.explanationError') + (cause instanceof Error ? cause.message : String(cause)),
+          })
+        } finally {
+          explanationBusyRef.current.delete(question.id)
+          setExplanationBusyIds(Array.from(explanationBusyRef.current))
+        }
+      }, [active?.id, active?.status, active?.explanations, commitExam, sessionId, t])
+
       const clearQuestion = React.useCallback((question) => {
         if (active === null || active.status !== 'ready') return
         const updated = { ...answersRef.current }
@@ -2301,6 +2406,11 @@ window.__ModuleLoader__.load({
               onRemoveImage: (entry, image) => { void deleteAnswerImages(entry, [image]) },
               maxAnswerImageBytes,
               maxAnswerImages,
+              explanation: active.explanations?.[question.id],
+              explanationRequest: active.explanationRequests?.[question.id],
+              explanationBusy: explanationBusyIds.includes(question.id),
+              explanationError: explanationError.questionId === question.id ? explanationError.message : '',
+              onRequestExplanation: () => { void requestExplanation(question) },
             })),
           h('aside', { className: 'dshx_sideCol' },
             h(AnswerSheet, {

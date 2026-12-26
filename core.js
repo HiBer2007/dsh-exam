@@ -85,6 +85,12 @@ export const MAX_FEEDBACK_CHARS = 8000
 /** Maximum characters of a grading rubric attached to one AI-graded question. */
 export const MAX_RUBRIC_CHARS = 16000
 
+/** Maximum characters of one saved targeted explanation. */
+export const MAX_EXPLANATION_CHARS = 16000
+
+/** Graded statuses that count as an incorrect response for explanation generation. */
+export const WRONG_EXPLANATION_STATUSES = Object.freeze(['incorrect', 'partial'])
+
 /** Generic initial prompt: this plugin never hardcodes the exam's types or counts. */
 export const DEFAULT_START_PROMPT =
   '请读取我提供的考试规则和题库，按当次规则使用 exam_generate 工具为我生成一套模考。' +
@@ -823,7 +829,25 @@ export function publicRound(round) {
     result: submitted ? round.result : null,
     notified: submitted && round.notified === true,
   }
-  if (submitted) view.intent = round.intent
+  if (submitted) {
+    view.intent = round.intent
+    view.explanations = {}
+    if (isRecord(round.explanations)) {
+      for (const [qid, entry] of Object.entries(round.explanations)) {
+        if (isRecord(entry) && typeof entry.text === 'string') {
+          view.explanations[qid] = { text: entry.text, source: entry.source === 'wrong' ? 'wrong' : 'manual', updatedAt: entry.updatedAt }
+        }
+      }
+    }
+    view.explanationRequests = {}
+    if (isRecord(round.explanationRequests)) {
+      for (const [qid, entry] of Object.entries(round.explanationRequests)) {
+        if (isRecord(entry)) {
+          view.explanationRequests[qid] = { requestedAt: entry.requestedAt, source: entry.source === 'wrong' ? 'wrong' : 'manual' }
+        }
+      }
+    }
+  }
   return view
 }
 
@@ -847,7 +871,7 @@ export function buildSubmissionNotice(round, result) {
     `状态：已交卷，答卷已锁定，不能再修改答案。用户交卷后的意图：${mode}。`,
     `题型结构：${describeBlueprint(blueprintForRound(round))}。`,
     `作答统计：共 ${result.total} 题，已答 ${result.answeredCount} 题，未答 ${result.blankCount} 题；` +
-      `答对 ${result.correctCount} 题，答错 ${result.incorrectCount} 题，未答 ${result.blankCount} 题。`,
+      `答对 ${result.correctCount} 题，部分得分 ${result.partialCount ?? 0} 题，答错 ${result.incorrectCount} 题，待批改 ${pendingCount} 题。`,
     pendingCount > 0
       ? `暂计分数：当前已评分部分原始分 ${result.rawScore}/${result.rawMax}，按 ${result.weightPercent}% 折算为 ` +
         `${result.weightedScore}/${result.weightedMax}；这不是最终成绩，待 AI 批改完成后由 Host 重新计算。`
@@ -866,6 +890,10 @@ export function buildSubmissionNotice(round, result) {
   lines.push(
     '请调用 exam_query_answers 工具读取用户答案明细（交卷后才会返回正确答案、参考答案、评分标准与逐题判定）。' +
       '已提交轮次会保留在历史中，不能被覆盖；如需开启新一轮，请调用 exam_generate 并按当次规则传入 blueprint。',
+  )
+  lines.push(
+    '针对性解析要求：完成必要的 AI 评分后，对每个 status 为 incorrect 或 partial 的错题，调用 exam_add_explanations 为每题写入一条针对性的解析（为什么错、正确思路、关键概念与如何避免再错）；每题一个 explanation，可一次批量提交，不要只复述正确答案。' +
+      '若 exam_query_answers 标记某题 explanationPending=true（包括用户主动点击请求解析的正确题或未答题），也必须为该题生成并提交；pending 的 AI 批改题先评分，再按最新结果生成错题解析。',
   )
   return lines.join('\n')
 }
@@ -886,6 +914,7 @@ export function buildWakePrompt(round, result) {
       `【dsh-exam 已交卷 · 请先批改 AI 题目】第 ${round.number} 轮已提交；有 ${pending} 道已作答的 AI 批改填空题/长文本题尚未评分，当前 ${result.rawScore}/${result.rawMax} 仅为暂计分。`,
       '请先调用 exam_query_answers 读取全部 pending 题（userAnswer、referenceAnswer、rubric、images 路径），根据题目要求和评分标准逐题评分；有图片时使用可用的图像/文件工具查看。',
       '然后调用 exam_grade_answers 提交每题的 earned（0–points，可部分给分）和 feedback；不要改动自动评分题，未作答的 blank 题保持 0 分。',
+      '评分完成后再次查看最新逐题状态：对每个 status 为 incorrect 或 partial 的题（包括刚批改出的 AI 错题），以及 exam_query_answers 中 explanationPending=true 的用户请求题，调用 exam_add_explanations 写入针对性解析；每题一条。',
       next,
       '不要修改已提交的答卷。若用户随后明确要求开始新一轮，再按当次规则调用 exam_generate 生成新的轮次。',
     ].join('\n')
@@ -894,7 +923,7 @@ export function buildWakePrompt(round, result) {
     return [
       `【dsh-exam 已交卷 · 请开启新一轮】第 ${round.number} 轮已提交（最终成绩 ` +
         `${result.weightedScore}/${result.weightedMax}），结束上下文已经注入。`,
-      '请继续工作：先调用 exam_query_answers 核对本轮用户答案，然后立即调用 exam_generate 生成并发布新一轮模考。',
+      '请继续工作：先调用 exam_query_answers 核对本轮用户答案，对每个 status 为 incorrect 或 partial 的错题以及 explanationPending=true 的用户请求题调用 exam_add_explanations 写入针对性解析；随后调用 exam_generate 生成并发布新一轮模考。',
       `上一轮结构为：${describeBlueprint(blueprintForRound(round))}，共 ${round.questions.length} 题，原始满分 ${round.rawMax}，权重 ${round.weightPercent}%。` +
         '新一轮沿用该结构，除非用户提出了新的规则；调用 exam_generate 时请传入新的 blueprint。' +
         '题目必须来自题库且避免与刚提交的这一轮重复。不要修改已提交轮次；生成成功后等待用户作答。',
@@ -903,7 +932,7 @@ export function buildWakePrompt(round, result) {
   return [
     `【dsh-exam 已交卷 · 请继续讲评】第 ${round.number} 轮已提交（最终成绩 ` +
       `${result.weightedScore}/${result.weightedMax}），结束上下文已经注入。`,
-      '请继续当前工作：调用 exam_query_answers 查询本轮用户答案，根据得分、错题和未答题进行简明讲评并给出复习建议。',
+      '请继续当前工作：调用 exam_query_answers 查询本轮用户答案，对每个 status 为 incorrect 或 partial 的错题以及 explanationPending=true 的用户请求题调用 exam_add_explanations 写入针对性解析；再根据最终得分、错题和未答题进行简明讲评并给出复习建议。解析要用自然、清晰的中文或用户使用的语言，解释原因与思路，避免与 grading feedback 空洞重复。',
     '若本轮有由 AI 批改的题目，请使用题目参考答案、评分标准与你的专业判断给分，并在 feedback 中说明依据。',
     '不要修改已提交的答卷。若用户随后明确要求开始新一轮，再按当次规则调用 exam_generate 生成新的轮次。',
   ].join('\n')
@@ -925,6 +954,53 @@ export function buildNewRoundPrompt(round) {
     `上一轮结构：${describeBlueprint(blueprint)}，共 ${round.questions.length} 题，原始满分 ${round.rawMax}，最终成绩按原始分的 ${round.weightPercent}% 折算（折后满分 ${round.weightedMax}）。` +
     '请把相同结构的 blueprint 传给 exam_generate；如果我随后给出了不同规则，以新规则为准。题目必须来自题库，避免与已提交轮次重复；生成后等待我作答，不要提前公布答案。'
   )
+}
+
+/**
+ * Build the steer prompt for explanations the user explicitly requested by
+ * clicking the generate button on a correct/blank question (or re-requesting).
+ * @param round - submitted round.
+ * @param questionNumbers - requested question numbers.
+ * @returns steering text for the live Agent.
+ */
+export function buildExplanationRequestPrompt(round, questionNumbers) {
+  const numbers = [...questionNumbers].sort((left, right) => left - right)
+  const numbersText = numbers.map((number) => `第 ${number} 题`).join('、')
+  return [
+    `【dsh-exam · 用户请求生成针对性解析】用户正在回顾第 ${round.number} 轮，明确点击请求为以下题目生成解析：${numbersText}。`,
+    `请调用 exam_query_answers（roundId=${round.id}，questionNumbers=${JSON.stringify(numbers)}，includePrompt=true）读取题干、用户的文字/图片作答案以及可用的正确答案、参考答案或评分标准；有图片时使用可用的图像/文件工具查看。`,
+    '然后调用 exam_add_explanations 为这些题各写一条针对性解析：讲清正确答案背后的思路、为什么这样作答、易错点/混淆点和如何避免；若题目原来是正确或未答的，也按用户请求正常解释，不要改动分数或答卷。',
+    '全部写入成功后，简短告诉用户解析已生成在逐题回顾中；不要声称修改了分数、答案或提交状态。',
+  ].join('\n')
+}
+
+/**
+ * Keep automatic explanation requests in sync with wrong/partial items.
+ * Objective wrong questions are requested immediately at submit; AI-graded
+ * questions are requested after grading (or regrading) reveals a wrong score.
+ * Auto explanations are removed if a later AI regrade makes the item correct;
+ * manual user requests/explanations are preserved.
+ * @param round - submitted round whose result has just been recomputed.
+ * @param now - ISO timestamp for new requests.
+ */
+function reconcileWrongExplanationRequests(round, now) {
+  if (!isRecord(round.explanations)) round.explanations = {}
+  if (!isRecord(round.explanationRequests)) round.explanationRequests = {}
+  for (const question of round.questions) {
+    const status = round.result?.items?.[question.id]?.status
+    const wrong = WRONG_EXPLANATION_STATUSES.includes(status)
+    const existing = round.explanations[question.id]
+    const request = round.explanationRequests[question.id]
+    if (wrong && existing === undefined && request === undefined) {
+      round.explanationRequests[question.id] = { requestedAt: now, source: 'wrong', notified: true }
+    }
+    if (!wrong && existing?.source === 'wrong') {
+      delete round.explanations[question.id]
+    }
+    if (!wrong && round.explanationRequests[question.id]?.source === 'wrong' && round.explanations[question.id] === undefined) {
+      delete round.explanationRequests[question.id]
+    }
+  }
 }
 
 /** @param value - arbitrary thrown value. @returns readable text. */
@@ -1377,6 +1453,8 @@ export class ExamService {
       answers: {},
       answerImages: {},
       aiGrades: {},
+      explanations: {},
+      explanationRequests: {},
       submittedAt: null,
       notified: false,
       intent: null,
@@ -1426,7 +1504,10 @@ export class ExamService {
         weightPercent: round.weightPercent,
         weightedMax: round.weightedMax,
         createdAt: round.createdAt,
-        answeredCount: Object.keys(round.answers).length,
+        answeredCount: round.questions.filter((question) => {
+          const images = gradingOf(question) === 'ai' && isRecord(round.answerImages) && Array.isArray(round.answerImages[question.id]) ? round.answerImages[question.id] : []
+          return (round.answers?.[question.id] ?? '') !== '' || images.length > 0
+        }).length,
         notified: round.notified === true,
       }
       if (round.status === 'submitted') {
@@ -1436,6 +1517,8 @@ export class ExamService {
         row.pendingCount = round.result.pendingCount ?? 0
         row.partialCount = round.result.partialCount ?? 0
         row.gradingStatus = round.result.gradingStatus ?? ((round.result.pendingCount ?? 0) > 0 ? 'pending' : 'complete')
+        row.explanationCount = isRecord(round.explanations) ? Object.keys(round.explanations).length : 0
+        row.explanationPendingCount = isRecord(round.explanationRequests) ? Object.keys(round.explanationRequests).length : 0
         row.intent = round.intent
       }
       return row
@@ -1447,7 +1530,12 @@ export class ExamService {
       guidance = `第 ${active.number} 轮正在等待用户作答，不能重复生成；交卷后会自动通知你。`
     } else if ((active.result?.pendingCount ?? 0) > 0) {
       guidance = `第 ${active.number} 轮已交卷，仍有 ${active.result.pendingCount} 道 AI 批改题待评分；请先调用 exam_query_answers 查看 pending 题（文字、参考答案、评分标准与图片路径），再用 exam_grade_answers 提交 earned 和 feedback。` +
-        (active.intent === 'new_round' ? '全部批改完成后再调用 exam_generate 开启新一轮。' : '完成评分后再结合逐题反馈讲评。')
+        '完成评分后再为所有 status 为 incorrect 或 partial 的错题以及 explanationPending=true 的请求题调用 exam_add_explanations。' +
+        (active.intent === 'new_round' ? '解析写入后再调用 exam_generate 开启新一轮。' : '解析写入后再结合逐题反馈讲评。')
+    } else if (isRecord(active.explanationRequests) && Object.keys(active.explanationRequests).length > 0) {
+      const nums = Object.keys(active.explanationRequests).map((qid) => active.questions.find((question) => question.id === qid).number).sort((left, right) => left - right)
+      guidance = `第 ${active.number} 轮已交卷，还有 ${nums.length} 道题的针对性解析待生成：第 ${nums.join('、')} 题。请调用 exam_query_answers 查看这些题的题干、作答与答案/参考要点（explanationPending=true），并用 exam_add_explanations 每题写入一条解析；错题 status 为 incorrect 或 partial，用户主动请求的正确/未答题仍需生成。` +
+        (active.intent === 'new_round' ? '全部解析保存后再调用 exam_generate 开启新一轮。' : '全部解析保存后再完成讲评。')
     } else if (active.intent === 'new_round') {
       guidance = `第 ${active.number} 轮已交卷，用户希望开启新一轮；请按当次规则调用 exam_generate，历史轮次会保留。`
     } else {
@@ -1525,7 +1613,10 @@ export class ExamService {
     round.submittedAt = new Date().toISOString()
     round.intent = desiredIntent
     round.notified = false
+    round.explanations = {}
+    round.explanationRequests = {}
     round.result = gradeRound(round)
+    reconcileWrongExplanationRequests(round, round.submittedAt)
     this.persist(sessionId, state)
     const wake = this.wakeRound(sessionId, round.id)
     return {
@@ -1601,6 +1692,7 @@ export class ExamService {
     }
     round.aiGrades = grades
     round.result = gradeRound(round)
+    reconcileWrongExplanationRequests(round, now)
     this.persist(sessionId, state)
     const result = round.result
     return {
@@ -1626,6 +1718,169 @@ export class ExamService {
         pendingCount: result.pendingCount,
       },
     }
+  }
+
+  /**
+   * `exam_add_explanations`: save one targeted explanation per wrong question,
+   * or per question the user explicitly requested. At least one explanation
+   * is required; batches are validated fully before any are persisted.
+   * @param sessionId - calling Agent's Session id.
+   * @param args - `{roundId?, explanations:[{questionNumber, explanation}]}`.
+   * @returns saved explanation summaries and remaining user requests.
+   */
+  addExplanations(sessionId, args = {}) {
+    this.requireSessionId(sessionId)
+    if (!isRecord(args)) reject('exam_add_explanations 的参数必须是对象')
+    const state = this.load(sessionId)
+    let round
+    if (args.roundId !== undefined && args.roundId !== null && args.roundId !== '') {
+      if (typeof args.roundId !== 'string') reject('roundId 必须是字符串')
+      round = state.rounds.find((entry) => entry.id === args.roundId)
+      if (round === undefined) throw new ExamError(`找不到轮次 ${args.roundId}`, 404, 'EXAM_ROUND_NOT_FOUND')
+    } else {
+      round = this.activeRound(state)
+      if (round === undefined) throw new ExamError('尚未生成任何试卷，无法写入题目解析', 404, 'EXAM_NO_ROUND')
+    }
+    if (round.status !== 'submitted') {
+      throw new ExamError('只有用户交卷后才能调用 exam_add_explanations 写入错题解析', 409, 'EXAM_NOT_SUBMITTED')
+    }
+    if (!Array.isArray(args.explanations) || args.explanations.length === 0 || args.explanations.length > MAX_QUESTIONS) {
+      reject(`explanations 必须是包含 1–${MAX_QUESTIONS} 项的数组`)
+    }
+    const saved = isRecord(round.explanations) ? { ...round.explanations } : {}
+    const requests = isRecord(round.explanationRequests) ? { ...round.explanationRequests } : {}
+    const touched = []
+    const seen = new Set()
+    const now = new Date().toISOString()
+    for (let index = 0; index < args.explanations.length; index += 1) {
+      const raw = args.explanations[index]
+      const where = `explanations 第 ${index + 1} 项`
+      if (!isRecord(raw)) reject(`${where}必须是对象`)
+      if (!Number.isInteger(raw.questionNumber) || raw.questionNumber < 1 || raw.questionNumber > round.questions.length) {
+        reject(`${where}的 questionNumber 必须是当前轮次的有效题号（1–${round.questions.length}）`)
+      }
+      const question = round.questions.find((entry) => entry.number === raw.questionNumber)
+      if (question === undefined) throw new ExamError(`找不到第 ${raw.questionNumber} 题`, 404, 'EXAM_QUESTION_NOT_FOUND')
+      if (seen.has(question.id)) reject(`${where}重复提交了第 ${question.number} 题的解析`)
+      seen.add(question.id)
+      if (typeof raw.explanation !== 'string') reject(`第 ${question.number} 题的 explanation 必须是字符串`)
+      const explanation = raw.explanation.replace(/\r\n?/gu, '\n').trim()
+      if (explanation === '') reject(`第 ${question.number} 题的 explanation 不能为空`)
+      if (explanation.length > MAX_EXPLANATION_CHARS) reject(`第 ${question.number} 题的 explanation 不能超过 ${MAX_EXPLANATION_CHARS} 字符`)
+      const status = round.result?.items?.[question.id]?.status
+      const wrong = WRONG_EXPLANATION_STATUSES.includes(status)
+      const requested = requests[question.id] !== undefined
+      const existing = saved[question.id]
+      if (!wrong && !requested && existing?.source !== 'manual') {
+        throw new ExamError(
+          `第 ${question.number} 题当前状态为 ${status ?? 'unknown'}，并非错题，也没有用户点击的解析请求；只能为 status 为 incorrect/partial 的错题或 explanationPending 的请求题生成解析`,
+          400,
+          'EXAM_EXPLANATION_NOT_REQUESTED',
+        )
+      }
+      const source = wrong ? 'wrong' : 'manual'
+      saved[question.id] = { text: explanation, source, updatedAt: now }
+      delete requests[question.id]
+      touched.push({ questionNumber: question.number, source, characters: explanation.length, updatedAt: now })
+    }
+    round.explanations = saved
+    round.explanationRequests = requests
+    this.persist(sessionId, state)
+    const remaining = Object.keys(requests).map((qid) => round.questions.find((question) => question.id === qid).number).sort((left, right) => left - right)
+    return {
+      ok: true,
+      roundId: round.id,
+      roundNumber: round.number,
+      saved: touched,
+      savedCount: touched.length,
+      remainingRequestNumbers: remaining,
+      message: remaining.length === 0 ? '解析已保存到试卷回顾区域。' : `已保存 ${touched.length} 条解析；仍有 ${remaining.length} 道题的解析待生成：第 ${remaining.join('、')} 题。`,
+    }
+  }
+
+  /**
+   * Browser-only action: mark a correct/blank question as awaiting an AI
+   * explanation, then wake/steer the live Agent to generate it. Request state
+   * is persisted so an offline Agent receives it when resumed.
+   * @param sessionId - owning Session id.
+   * @param roundId - submitted active round id.
+   * @param questionNumber - requested question number.
+   * @returns updated public exam and delivery receipt.
+   */
+  requestExplanation(sessionId, roundId, questionNumber) {
+    this.requireSessionId(sessionId)
+    if (typeof roundId !== 'string' || roundId.trim() === '') reject('需要 roundId')
+    if (!Number.isInteger(questionNumber) || questionNumber < 1) reject('questionNumber 必须是有效的正整数题号')
+    const state = this.load(sessionId)
+    const active = this.activeRound(state)
+    const round = state.rounds.find((entry) => entry.id === roundId)
+    if (round === undefined) throw new ExamError(`找不到轮次 ${roundId}`, 404, 'EXAM_ROUND_NOT_FOUND')
+    if (active?.id !== round.id) throw new ExamError(`试卷已更新，当前轮次为 ${active?.id ?? '无'}，不能为旧轮次请求解析；历史解析仍保留`, 409, 'EXAM_ROUND_CHANGED')
+    if (round.status !== 'submitted') throw new ExamError('只有交卷后才能在逐题回顾中请求 AI 解析', 409, 'EXAM_NOT_SUBMITTED')
+    const question = round.questions.find((entry) => entry.number === questionNumber)
+    if (question === undefined) throw new ExamError(`找不到第 ${questionNumber} 题`, 404, 'EXAM_QUESTION_NOT_FOUND')
+    if (round.result?.items?.[question.id]?.status === 'pending') {
+      throw new ExamError(`第 ${questionNumber} 题仍在等待 AI 批改评分，请先完成评分再生成解析`, 409, 'EXAM_EXPLANATION_AFTER_GRADING')
+    }
+    if (!isRecord(round.explanations)) round.explanations = {}
+    if (!isRecord(round.explanationRequests)) round.explanationRequests = {}
+    if (round.explanations[question.id] !== undefined) {
+      return { exam: this.publicState(sessionId), requested: false, alreadyRequested: false, alreadyExplained: true, woken: false, wakeMode: 'already-explained' }
+    }
+    let requested = false
+    if (round.explanationRequests[question.id] === undefined) {
+      round.explanationRequests[question.id] = { requestedAt: new Date().toISOString(), source: 'manual', notified: false }
+      requested = true
+      this.persist(sessionId, state)
+    }
+    let wake = { woken: false, wakeMode: 'already-notified' }
+    if (round.notified !== true) wake = this.wakeRound(sessionId, round.id)
+    const dispatch = this.dispatchExplanationRequests(sessionId, round.id)
+    return {
+      exam: this.publicState(sessionId),
+      requested,
+      alreadyRequested: !requested,
+      alreadyExplained: false,
+      woken: dispatch.woken || wake.woken,
+      wakeMode: dispatch.wakeMode !== 'none' ? dispatch.wakeMode : wake.wakeMode,
+    }
+  }
+
+  /**
+   * Deliver pending manual explanation requests once for each live Agent turn.
+   * Automatic wrong-item requests are already covered by the submission wake.
+   * @param sessionId - owning Session id.
+   * @param roundId - submitted round id.
+   * @returns dispatch result.
+   */
+  dispatchExplanationRequests(sessionId, roundId) {
+    const state = this.load(sessionId)
+    const round = state.rounds.find((entry) => entry.id === roundId)
+    if (round === undefined || round.status !== 'submitted' || !isRecord(round.explanationRequests)) return { woken: false, wakeMode: 'none' }
+    const entries = Object.entries(round.explanationRequests)
+      .filter(([, request]) => isRecord(request) && request.source === 'manual' && request.notified !== true)
+    if (entries.length === 0) return { woken: false, wakeMode: 'none' }
+    const agent = this.liveAgent(sessionId)
+    if (agent === undefined) return { woken: false, wakeMode: 'deferred' }
+    const numbers = entries.map(([qid]) => round.questions.find((question) => question.id === qid).number).sort((left, right) => left - right)
+    const wasRunning = agent.status === 'running'
+    try {
+      agent.steer({
+        id: randomUUID(),
+        role: 'user',
+        content: [{ type: 'text', text: buildExplanationRequestPrompt(round, numbers) }],
+        source: { kind: 'dsh-exam', event: 'explanation-requested', roundId: round.id, questionNumbers: numbers },
+      })
+    } catch (error) {
+      this.ctx?.logger?.warn?.(`dsh-exam: 解析请求已保存，但通知 AI 失败：${errorText(error)}`)
+      return { woken: false, wakeMode: 'failed', error: errorText(error) }
+    }
+    const at = new Date().toISOString()
+    for (const [qid, request] of entries) {
+      round.explanationRequests[qid] = { ...request, notified: true, notifiedAt: at }
+    }
+    this.persist(sessionId, state)
+    return { woken: true, wakeMode: wasRunning ? 'steer' : 'start' }
   }
 
   /**
@@ -1679,6 +1934,7 @@ export class ExamService {
       if (round.status === 'submitted' && round.notified !== true) {
         this.wakeRound(sessionId, round.id)
       }
+      if (round.status === 'submitted') this.dispatchExplanationRequests(sessionId, round.id)
     }
   }
 
@@ -1822,6 +2078,14 @@ export class ExamService {
           item.isCorrect = item.status === 'correct'
         }
         item.earned = resultItem?.earned ?? 0
+        const savedExplanation = isRecord(round.explanations) ? round.explanations[question.id] : undefined
+        item.explanationPending = isRecord(round.explanationRequests) && round.explanationRequests[question.id] !== undefined
+        if (isRecord(savedExplanation) && typeof savedExplanation.text === 'string') {
+          item.explanation = savedExplanation.text
+          item.explanationSource = savedExplanation.source === 'wrong' ? 'wrong' : 'manual'
+          item.explanationUpdatedAt = savedExplanation.updatedAt
+          item.explanationPending = false
+        }
       } else if (images.length > 0) {
         item.imageCount = images.length
       }
@@ -1871,6 +2135,7 @@ export class ExamService {
         '评分规则：自动评分题中，单选/判断/多选按字母全对得分（多选少选、多选、错选不得分），grading="auto" 的填空题按规范化文本精确匹配。',
         'grading="ai" 的填空题/长文本题由你根据题干、referenceAnswer（可为空）、rubric 与用户文字/图片评分，可给部分分（0 到 points）；未评分前 status="pending"，当前总分仅计已得分。',
         `最终成绩 = 原始分 × ${round.weightPercent}%。`,
+        '错题针对性解析：对每个 status 为 incorrect 或 partial 的题，以及 explanationPending=true（用户主动请求，可能是正确题或未答题）的题，调用 exam_add_explanations 各写入一条 explanation；每条应解释为什么错/对、正确思路、关键概念与避错方法，不能只复述答案。已保存解析可从本工具的 explanation 字段核对。',
       ]
       if ((round.result.pendingCount ?? 0) > 0) {
         report.notes.unshift(`仍有 ${round.result.pendingCount} 道已作答的 AI 批改题待评分。请查看 pending 题的 userAnswer、referenceAnswer、rubric、images 路径，并用 exam_grade_answers 提交 earned 与 feedback。`)
@@ -1896,6 +2161,7 @@ export class ExamService {
       { path: '/dsh-exam/ask', handler: (request, response) => this.handleAsk(request, response) },
       { path: '/dsh-exam/uploads', handler: (request, response) => this.handleUploads(request, response) },
       { path: '/dsh-exam/answer-images', handler: (request, response) => this.handleAnswerImages(request, response) },
+      { path: '/dsh-exam/explain', handler: (request, response) => this.handleExplain(request, response) },
     ]
   }
 
@@ -2013,6 +2279,22 @@ export class ExamService {
       const buffer = await readBinaryBody(request, this.maxUploadBytes)
       const file = this.saveUpload(sessionId, url.searchParams.get('name') ?? '', buffer)
       return sendJson(response, 201, { ok: true, file })
+    } catch (error) {
+      return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
+    }
+  }
+
+  /**
+   * Cookie-authenticated browser action for the per-question
+   * "generate explanation" button. The model never receives this route.
+   */
+  async handleExplain(request, response) {
+    if (this.rejectUnauthorized(request, response)) return
+    if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: '仅支持 POST', code: 'EXAM_METHOD' })
+    try {
+      const body = await readJsonBody(request)
+      const receipt = this.requestExplanation(body.sessionId, body.roundId, body.questionNumber)
+      return sendJson(response, 200, { ok: true, ...receipt })
     } catch (error) {
       return this.sendError(response, error instanceof ExamError ? error.status : 500, error)
     }
